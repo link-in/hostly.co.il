@@ -13,9 +13,9 @@ import { getAssistantConfig, type AssistantConfig } from '../config'
 import { loadAssistantContext, type AssistantContext, type ContextErrorCode } from '../context'
 import { buildAssistantTools } from '../tools'
 import { checkRateLimit } from '../usage/requestLog'
+import { MAX_HISTORY_MESSAGES, MAX_USER_MESSAGE_CHARS } from '../limits'
 
-export const MAX_HISTORY_MESSAGES = 30
-export const MAX_USER_MESSAGE_CHARS = 2000
+export { MAX_HISTORY_MESSAGES, MAX_USER_MESSAGE_CHARS }
 
 export type PrepareResult =
   | { ok: true; config: AssistantConfig; context: AssistantContext; messages: ModelMessage[] }
