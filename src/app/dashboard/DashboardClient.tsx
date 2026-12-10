@@ -736,6 +736,8 @@ const DashboardClient = () => {
           bookingId: editingReservation.id,
           propertyId: editingReservation.propertyId,
           roomId: editingReservation.roomId,
+          mobile: phone || undefined,
+          phone: phone || undefined,
           cleaningCost: cleaningCostNumber,
           hasCleaning: newReservation.hasCleaning,
           cleanerName: newReservation.cleanerName?.trim() || undefined,
@@ -770,10 +772,10 @@ const DashboardClient = () => {
                 children: newReservation.children,
                 guests: (newReservation.adults || 0) + (newReservation.children || 0),
                 total: Number(newReservation.total),
-                phone,
-                email: email || undefined,
               }
             : {}),
+          phone: phone || undefined,
+          email: email || undefined,
           hasCleaning: newReservation.hasCleaning,
           cleaningCost: cleaningCostNumber,
           cleanerName: newReservation.cleanerName?.trim() || undefined,
@@ -789,11 +791,11 @@ const DashboardClient = () => {
           sessionStorage.setItem(DEMO_RESERVATIONS_KEY, JSON.stringify(updated))
         }
         setSaveReservationSuccess(
-          isDirect ? '🎭 מצב דמו: ההזמנה עודכנה בהצלחה!' : '🎭 מצב דמו: עלות הניקיון עודכנה בהצלחה!'
+          isDirect ? '🎭 מצב דמו: ההזמנה עודכנה בהצלחה!' : '🎭 מצב דמו: פרטי ההזמנה עודכנו בהצלחה!'
         )
       } else {
         setSaveReservationSuccess(
-          isDirect ? 'ההזמנה עודכנה בהצלחה.' : 'עלות הניקיון עודכנה בהצלחה.'
+          isDirect ? 'ההזמנה עודכנה בהצלחה.' : 'פרטי ההזמנה עודכנו בהצלחה.'
         )
       }
       
@@ -1827,7 +1829,7 @@ const DashboardClient = () => {
                         <Info size={18} className="flex-shrink-0" />
                         <div style={{ fontSize: '0.85rem' }}>
                           <strong>הזמנה מ-{editingReservation?.source || 'ערוץ חיצוני'}</strong>
-                          <div>פרטי ההזמנה, התאריכים והסכום מסונכרנים מהערוץ ולא ניתנים לשינוי כאן. ניתן לעדכן את שירות הניקיון, עלות המנקה והערות.</div>
+                          <div>פרטי ההזמנה, התאריכים והסכום מסונכרנים מהערוץ ולא ניתנים לשינוי כאן. ניתן לעדכן את מספר הטלפון ליצירת קשר, שירות הניקיון, עלות המנקה והערות.</div>
                         </div>
                       </div>
                     </div>
@@ -1875,8 +1877,6 @@ const DashboardClient = () => {
                       onChange={(event) => updateReservationField('contact', event.target.value)}
                       pattern="^(0[2-9]\d{7,8}|(\+?972)?[2-9]\d{7,8})$"
                       title="מספר טלפון נייד (לדוגמה: 052-1234567)"
-                      disabled={isEditingChannelBooking}
-                      style={isEditingChannelBooking ? { background: '#F1F5F9', cursor: 'not-allowed', color: '#64748B' } : undefined}
                       required={!isEditingChannelBooking}
                     />
                     <small className="text-muted">052-1234567</small>
@@ -2096,10 +2096,10 @@ const DashboardClient = () => {
                     >
                       {savingReservation 
                         ? (isEditing 
-                            ? (isEditingChannelBooking ? 'מעדכן עלות ניקיון...' : 'מעדכן הזמנה...') 
+                            ? (isEditingChannelBooking ? 'מעדכן פרטים...' : 'מעדכן הזמנה...') 
                             : 'שומר הזמנה...') 
                         : (isEditing 
-                            ? (isEditingChannelBooking ? 'עדכן עלות ניקיון' : 'עדכן הזמנה') 
+                            ? (isEditingChannelBooking ? 'עדכן פרטים' : 'עדכן הזמנה') 
                             : 'שמירת הזמנה')
                       }
                     </button>
