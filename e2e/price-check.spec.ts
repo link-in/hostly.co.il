@@ -21,7 +21,7 @@ async function setupMocks(page: Page) {
 
   await page.route('**/api/dashboard/price-check', async (route) => {
     const postData = route.request().postDataJSON()
-    if (postData?.checkIn === '2026-12-01') {
+    if (postData?.checkIn === '2026-12-01' || postData?.checkIn === '2027-12-01') {
       // Simulate unavailable dates
       await route.fulfill({
         status: 200,
@@ -334,8 +334,8 @@ test.describe('Price Check Page (HOS-30 / HOS-35)', () => {
     const checkInInput = page.getByTestId('check-in-input')
     const checkOutInput = page.getByTestId('check-out-input')
 
-    await checkInInput.fill('2026-12-01')
-    await checkOutInput.fill('2026-12-03')
+    await checkInInput.fill('2027-12-01')
+    await checkOutInput.fill('2027-12-03')
 
     const submitBtn = page.getByTestId('price-check-submit-btn')
     await submitBtn.click()

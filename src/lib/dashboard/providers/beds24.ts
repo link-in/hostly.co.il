@@ -162,11 +162,12 @@ export const mapBookingToReservation = (booking: Record<string, unknown>, index:
     (typeof booking.referer === 'string' && booking.referer) ||
     undefined
 
-  const apiReference =
-    (typeof booking.apiReference === 'string' && booking.apiReference.trim()) ||
-    (typeof booking.reference === 'string' && booking.reference.trim()) ||
-    (typeof booking.voucher === 'string' && booking.voucher.trim()) ||
-    undefined
+  const apiReference = (() => {
+    const raw = booking.apiReference ?? booking.reference ?? booking.voucher
+    if (raw === undefined || raw === null) return undefined
+    const str = String(raw).trim()
+    return str.length > 0 ? str : undefined
+  })()
 
   const cleaningCost = (() => {
     if (booking.hasCleaning === false) {
@@ -250,15 +251,18 @@ export const mapBookingToReservation = (booking: Record<string, unknown>, index:
       (typeof booking.propertyId === 'number' && String(booking.propertyId)) ||
       undefined,
     createdAt: typeof booking.bookingTime === 'string' ? booking.bookingTime : undefined,
-    phone:
-      (typeof booking.phone === 'string' && booking.phone) ||
-      (typeof booking.guestPhone === 'string' && booking.guestPhone) ||
-      (typeof booking.mobile === 'string' && booking.mobile) ||
-      undefined,
-    email:
-      (typeof booking.email === 'string' && booking.email) ||
-      (typeof booking.guestEmail === 'string' && booking.guestEmail) ||
-      undefined,
+    phone: (() => {
+      const val = booking.phone ?? booking.mobile ?? booking.guestPhone ?? booking.guestMobile
+      if (val === undefined || val === null) return undefined
+      const str = String(val).trim()
+      return str.length > 0 ? str : undefined
+    })(),
+    email: (() => {
+      const val = booking.email ?? booking.guestEmail
+      if (val === undefined || val === null) return undefined
+      const str = String(val).trim()
+      return str.length > 0 ? str : undefined
+    })(),
     adults: (() => {
       const numAdults = Number(booking.numAdult ?? booking.numAdults ?? booking.adults ?? 0) || 0
       return numAdults > 0 ? numAdults : undefined
