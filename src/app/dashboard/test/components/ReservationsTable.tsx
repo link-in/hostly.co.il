@@ -339,14 +339,25 @@ const ReservationsTable = ({ reservations, onReservationViewed }: ReservationsTa
                   </span>
                 </div>
                 
-                {reservation.phone && (
-                  <div className="reservation-detail-row">
-                    <span className="reservation-detail-label">טלפון</span>
-                    <span className="reservation-detail-value">
-                      <PhoneActions phone={reservation.phone} />
-                    </span>
-                  </div>
-                )}
+                <div className="reservation-detail-row">
+                  <span className="reservation-detail-label">טלפון</span>
+                  <span className="reservation-detail-value">
+                    {reservation.phone ? (
+                      <span className="d-inline-flex align-items-center gap-2">
+                        <span dir="ltr" style={{ fontSize: '0.88rem' }}>
+                          {formatPhoneForDisplay(reservation.phone)}
+                        </span>
+                        <PhoneActions phone={reservation.phone} />
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '0.85rem', color: '#9CA3AF' }}>
+                        {reservation.source && !reservation.source.toLowerCase().includes('direct')
+                          ? `לא סופק ע״י ${reservation.source}`
+                          : 'לא הוזן'}
+                      </span>
+                    )}
+                  </span>
+                </div>
                 
                 {reservation.email && (
                   <div className="reservation-detail-row">
@@ -534,14 +545,19 @@ const ReservationsTable = ({ reservations, onReservationViewed }: ReservationsTa
                             )}
                           </div>
                         </div>
-                        {reservation.phone ? (
                           <div className="col-md-6">
                             <div className="small text-muted mb-1">טלפון</div>
                             <div>
-                              <PhoneActions phone={reservation.phone} />
+                              {reservation.phone ? (
+                                <div className="d-flex align-items-center gap-2">
+                                  <span dir="ltr">{formatPhoneForDisplay(reservation.phone)}</span>
+                                  <PhoneActions phone={reservation.phone} />
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: '0.85rem', color: '#9CA3AF' }}>לא הוזן</span>
+                              )}
                             </div>
                           </div>
-                        ) : null}
                         {reservation.email ? (
                           <div className="col-md-6">
                             <div className="small text-muted mb-1">אימייל</div>

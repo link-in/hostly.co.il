@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useCallback } from 'react'
-import { Phone, Pencil, X, Map, Plane, Home, Hotel, Globe, Bird, FileText, BellRing, BellOff } from 'lucide-react'
+import { Phone, Pencil, X, Map, Plane, Home, Hotel, Globe, Bird, FileText, BellRing, BellOff, ExternalLink } from 'lucide-react'
 import { Icon } from '@iconify/react'
 import type { Reservation } from '@/lib/dashboard/types'
 import { NewReservationBadge } from '../reservations/components/ReservationBadges'
@@ -503,6 +503,36 @@ const ReservationsTable = ({
                     הופקה קבלה להזמנה זו
                   </div>
                 )}
+
+                {reservation.channelUrl && (
+                  <div className="mt-2 mb-2">
+                    <a
+                      href={reservation.channelUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="reservation-channel-message-button"
+                      className="hostly-btn hostly-btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-2"
+                      style={{
+                        background: (reservation.source || '').toLowerCase().includes('airbnb') ? '#FFF0F2' : '#EFF6FF',
+                        border: `1px solid ${(reservation.source || '').toLowerCase().includes('airbnb') ? '#FF385C' : '#3B82F6'}`,
+                        color: (reservation.source || '').toLowerCase().includes('airbnb') ? '#E00B41' : '#1D4ED8',
+                        fontWeight: 600,
+                        textDecoration: 'none',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {getPlatformIcon(reservation.source, 18)}
+                      <span>
+                        {(reservation.source || '').toLowerCase().includes('airbnb')
+                          ? 'שלח הודעה / פתח באיירבנב'
+                          : `פתח הודעות ב-${reservation.source || 'ערוץ'}`}
+                      </span>
+                      <ExternalLink size={14} />
+                    </a>
+                  </div>
+                )}
                 
                 <div className="reservation-detail-row">
                   <span className="reservation-detail-label">מספר אורחים</span>
@@ -521,14 +551,48 @@ const ReservationsTable = ({
                   </span>
                 </div>
                 
-                {reservation.phone && (
-                  <div className="reservation-detail-row">
-                    <span className="reservation-detail-label">טלפון</span>
-                    <span className="reservation-detail-value">
-                      <PhoneActions phone={reservation.phone} />
-                    </span>
-                  </div>
-                )}
+                <div className="reservation-detail-row">
+                  <span className="reservation-detail-label">טלפון</span>
+                  <span className="reservation-detail-value">
+                    {reservation.phone ? (
+                      <span className="d-inline-flex align-items-center gap-2">
+                        <span dir="ltr" style={{ fontSize: '0.88rem', color: '#5B6670' }}>
+                          {formatPhoneForDisplay(reservation.phone)}
+                        </span>
+                        <PhoneActions phone={reservation.phone} />
+                      </span>
+                    ) : (
+                      <span className="d-inline-flex align-items-center gap-2">
+                        <span style={{ fontSize: '0.82rem', color: '#9CA3AF' }}>
+                          {reservation.source && !reservation.source.toLowerCase().includes('direct')
+                            ? `לא סופק ע״י ${reservation.source}`
+                            : 'לא הוזן'}
+                        </span>
+                        {onEditReservation && (
+                          <button
+                            type="button"
+                            className="btn btn-sm py-0 px-2 d-inline-flex align-items-center gap-1"
+                            data-testid="reservation-add-phone-button"
+                            style={{
+                              fontSize: '0.78rem',
+                              borderRadius: '6px',
+                              border: '1px solid #C4B5FD',
+                              color: '#7133D9',
+                              background: '#F5F3FF',
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onEditReservation(reservation)
+                            }}
+                          >
+                            <Pencil size={11} />
+                            הוסף טלפון
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </div>
                 
                 {reservation.email && (
                   <div className="reservation-detail-row">
@@ -644,7 +708,7 @@ const ReservationsTable = ({
                         }}
                       >
                         <Pencil size={14} />
-                        {reservation.source && reservation.source.toLowerCase().includes('direct') ? 'ערוך' : 'ערוך ניקיון'}
+                        {reservation.source && reservation.source.toLowerCase().includes('direct') ? 'ערוך' : 'ערוך ניקיון / טלפון'}
                       </button>
                     )}
                     {onDeleteReservation && reservation.status !== 'cancelled' && (
@@ -842,14 +906,47 @@ const ReservationsTable = ({
                                 )}
                               </div>
                             </div>
-                            {reservation.phone ? (
-                              <div className="col-md-6">
-                                <div className="small mb-1" style={{ color: '#6C7884' }}>טלפון</div>
-                                <div>
-                                  <PhoneActions phone={reservation.phone} />
-                                </div>
+                            <div className="col-md-6">
+                              <div className="small mb-1" style={{ color: '#6C7884' }}>טלפון</div>
+                              <div>
+                                {reservation.phone ? (
+                                  <div className="d-flex align-items-center gap-2">
+                                    <span dir="ltr" style={{ fontSize: '0.88rem', color: '#5B6670' }}>
+                                      {formatPhoneForDisplay(reservation.phone)}
+                                    </span>
+                                    <PhoneActions phone={reservation.phone} />
+                                  </div>
+                                ) : (
+                                  <div className="d-flex align-items-center gap-2 flex-wrap">
+                                    <span style={{ fontSize: '0.85rem', color: '#9CA3AF' }}>
+                                      {reservation.source && !reservation.source.toLowerCase().includes('direct')
+                                        ? `לא סופק ע״י ${reservation.source}`
+                                        : 'לא הוזן'}
+                                    </span>
+                                    {onEditReservation && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm py-0 px-2 d-inline-flex align-items-center gap-1"
+                                        style={{
+                                          fontSize: '0.78rem',
+                                          borderRadius: '6px',
+                                          border: '1px solid #C4B5FD',
+                                          color: '#7133D9',
+                                          background: '#F5F3FF',
+                                        }}
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          onEditReservation(reservation)
+                                        }}
+                                      >
+                                        <Pencil size={11} />
+                                        הוסף טלפון
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                            ) : null}
+                            </div>
                             {reservation.email ? (
                               <div className="col-md-6">
                                 <div className="small mb-1" style={{ color: '#6C7884' }}>אימייל</div>
@@ -942,6 +1039,33 @@ const ReservationsTable = ({
                                 הופקה קבלה להזמנה זו
                               </div>
                             )}
+                            {reservation.channelUrl && (
+                              <a
+                                href={reservation.channelUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid="reservation-channel-message-desktop"
+                                className="hostly-btn hostly-btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-2"
+                                style={{
+                                  background: (reservation.source || '').toLowerCase().includes('airbnb') ? '#FFF0F2' : '#EFF6FF',
+                                  border: `1px solid ${(reservation.source || '').toLowerCase().includes('airbnb') ? '#FF385C' : '#3B82F6'}`,
+                                  color: (reservation.source || '').toLowerCase().includes('airbnb') ? '#E00B41' : '#1D4ED8',
+                                  fontWeight: 600,
+                                  textDecoration: 'none',
+                                  borderRadius: '6px',
+                                  padding: '7px 10px',
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {getPlatformIcon(reservation.source, 16)}
+                                <span>
+                                  {(reservation.source || '').toLowerCase().includes('airbnb')
+                                    ? 'שלח הודעה באיירבנב'
+                                    : `פתח ב-${reservation.source || 'ערוץ'}`}
+                                </span>
+                                <ExternalLink size={14} />
+                              </a>
+                            )}
                             {onEditReservation && (
                               <button
                                 type="button"
@@ -954,7 +1078,7 @@ const ReservationsTable = ({
                                 <Pencil size={14} />
                                 {reservation.source && reservation.source.toLowerCase().includes('direct')
                                   ? 'ערוך הזמנה'
-                                  : 'ערוך מחיר מנקה'}
+                                  : 'ערוך פרטים וניקיון'}
                               </button>
                             )}
                             {onDeleteReservation && reservation.status !== 'cancelled' && (
@@ -975,7 +1099,7 @@ const ReservationsTable = ({
                               <p className="small mb-0 mt-1" style={{ color: '#9CA3AF' }}>
                                 {reservation.source.toLowerCase().includes('direct')
                                   ? 'עריכה וביטול להזמנות ישירות'
-                                  : `הזמנת ${reservation.source} — עריכת ניקיון, או ביטול לסנכרון`}
+                                  : `הזמנת ${reservation.source} — עריכת טלפון וניקיון, או ביטול לסנכרון`}
                               </p>
                             )}
                             {/* Arrival-message skip toggle */}

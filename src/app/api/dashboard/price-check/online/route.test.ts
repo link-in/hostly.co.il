@@ -5,6 +5,30 @@ import { POST } from './route'
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }))
 vi.mock('@/lib/auth/authOptions', () => ({ authOptions: {} }))
+vi.mock('@/lib/pricing/onlinePriceFetcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/pricing/onlinePriceFetcher')>()
+  return {
+    ...actual,
+    scanChannelOnlinePrice: vi.fn().mockImplementation((channelKey, channelUrl, params, basePrice) => {
+      return Promise.resolve({
+        channelKey,
+        name: channelKey,
+        url: actual.buildChannelUrl(channelKey, channelUrl, params),
+        status: 'success',
+        statusMessage: 'mocked scan',
+        hostlyPrice: actual.calculateHostlyPrice(channelKey, basePrice),
+        beds24Price: actual.calculateHostlyPrice(channelKey, basePrice), // pragma: allowlist secret
+        onlinePrice: actual.calculateHostlyPrice(channelKey, basePrice),
+        currency: 'ILS',
+        diff: 0,
+        diffPercent: 0,
+        matchStatus: 'matched',
+        matchMessage: 'mocked',
+        fetchedAt: new Date().toISOString(),
+      })
+    }),
+  }
+})
 
 function makeRequest(body: unknown) {
   return new NextRequest('http://localhost/api/dashboard/price-check/online', {

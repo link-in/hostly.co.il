@@ -1,9 +1,11 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
-import { Tag, Lock, Unlock, ExternalLink, Check, Globe } from 'lucide-react'
+import { Tag, Lock, Unlock, ExternalLink, Check, Globe, Phone } from 'lucide-react'
+import { Icon } from '@iconify/react'
 import { createPortal } from 'react-dom'
 import type { Reservation, ReservationStatus, RoomPrice } from '@/lib/dashboard/types'
 import { formatCurrency, formatStatus } from '@/lib/dashboard/utils'
+import { normalizePhoneNumber, formatPhoneForDisplay } from '@/lib/utils/phoneFormatter'
 import { readApiError } from '@/lib/dashboard/apiError'
 import { channelLinkLabel, channelApproveLabel } from '@/lib/dashboard/channelLinks'
 import { useHolidays } from '@/hooks/useHolidays'
@@ -1110,9 +1112,36 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
                   {selectedReservation.unitName ? (
                     <div className="small" style={{ color: '#5B6670' }}><span className="fw-semibold">יחידה:</span> {selectedReservation.unitName}</div>
                   ) : null}
-                  {selectedReservation.phone ? (
-                    <div className="small" style={{ color: '#5B6670' }}><span className="fw-semibold">טלפון:</span> <span dir="ltr">{selectedReservation.phone}</span></div>
-                  ) : null}
+                  <div className="small d-flex align-items-center gap-2" style={{ color: '#5B6670' }}>
+                    <span className="fw-semibold">טלפון:</span>{' '}
+                    {selectedReservation.phone ? (
+                      <span className="d-inline-flex align-items-center gap-2">
+                        <span dir="ltr">{formatPhoneForDisplay(selectedReservation.phone)}</span>
+                        <a
+                          href={`tel:${normalizePhoneNumber(selectedReservation.phone)}`}
+                          className="d-inline-flex align-items-center justify-content-center text-white text-decoration-none"
+                          style={{ width: 26, height: 26, borderRadius: '50%', background: '#7133D9' }}
+                          title={`התקשר ל-${formatPhoneForDisplay(selectedReservation.phone)}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Phone size={13} />
+                        </a>
+                        <a
+                          href={`https://wa.me/${normalizePhoneNumber(selectedReservation.phone).replace('+', '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="d-inline-flex align-items-center justify-content-center text-white text-decoration-none"
+                          style={{ width: 26, height: 26, borderRadius: '50%', background: '#25D366' }}
+                          title="שלח הודעה בוואטסאפ"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Icon icon="mdi:whatsapp" style={{ fontSize: '15px' }} />
+                        </a>
+                      </span>
+                    ) : (
+                      <span style={{ color: '#9CA3AF' }}>לא סופק</span>
+                    )}
+                  </div>
                   {selectedReservation.guests || selectedReservation.adults ? (
                     <div className="small" style={{ color: '#5B6670' }}><span className="fw-semibold">אורחים:</span> {selectedReservation.guests || selectedReservation.adults}</div>
                   ) : null}

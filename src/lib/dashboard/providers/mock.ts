@@ -401,6 +401,8 @@ const reservations: Reservation[] = [
     total: 2550,
     status: 'confirmed',
     source: 'Airbnb',
+    channelUrl: 'https://www.airbnb.com/hosting/reservations/details/HMRACHEL123',
+    apiReference: 'HMRACHEL123',
     unitName: 'נוף הרים ב',
     roomId: 'DEMO_ROOM_002',
     createdAt: '2026-04-10',
