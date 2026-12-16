@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
+import { requireDashboardUser } from '@/lib/auth/dashboardAccess'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { detectAndMarkCreditError } from '@/lib/beds24/creditGuard'
 
@@ -11,9 +10,12 @@ const DEFAULT_BASE_URL = 'https://api.beds24.com/v2'
 const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
 
 export async function GET() {
-  const session = await getServerSession(authOptions)
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  const roomId = session?.user?.roomId?.split(',')[0].split(':')[0].trim() ?? process.env.BEDS24_ROOM_ID
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+  const propertyId = scope.propertyId
+  const roomId = scope.roomIds[0]
 
   if (!propertyId || !roomId) {
     return NextResponse.json(

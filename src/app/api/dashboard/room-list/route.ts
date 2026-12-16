@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
+import { requireDashboardUser } from '@/lib/auth/dashboardAccess'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { DEMO_ROOMS } from '@/lib/dashboard/providers/mock'
 
@@ -65,14 +64,16 @@ export interface RoomListItem {
 }
 
 export async function GET() {
-  const session = await getServerSession(authOptions)
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
 
   // Demo users get hardcoded mock rooms (no real Beds24 property)
   if (session?.user?.isDemo) {
     return NextResponse.json([...DEMO_ROOMS] satisfies RoomListItem[])
   }
 
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
+  const propertyId = scope.propertyId
 
   if (!propertyId) {
     return NextResponse.json({ error: 'Missing propertyId' }, { status: 500 })

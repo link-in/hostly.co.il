@@ -10,7 +10,7 @@ export const WEEKEND_NIGHT_WEEKDAYS: readonly number[] = [4, 5]
 
 export const isWeekendNight = (date: Date): boolean => WEEKEND_NIGHT_WEEKDAYS.includes(date.getDay())
 
-const MAX_NIGHTLY_PRICE = 100_000
+export const MAX_NIGHTLY_PRICE = 100_000
 
 const priceField = z
   .string()
