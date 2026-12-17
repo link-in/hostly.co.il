@@ -20,7 +20,7 @@ function isRealIsoDate(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
 }
 
-const isoDate = z
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'תאריך חייב להיות בפורמט YYYY-MM-DD' })
   .refine(isRealIsoDate, { error: 'תאריך לא קיים' })

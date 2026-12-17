@@ -39,6 +39,8 @@
 | 10d | `src/lib/supabase/env.test.ts` **(חדש)** | 6 | `getSupabaseAnonEnv` זורק בלי URL/מפתח ומחזיר ערכים כשהם מוגדרים; ייבוא `server.ts` **לא** זורק בזמן טעינת מודול בלי env (רגרסיה ל-Vercel `collect page data`); `createServerClient` / `createServiceRoleClient` זורקים רק בקריאה | מונע כשל `next build` כש-Supabase env חסר בשלב איסוף נתוני עמוד |
 | 10e | `src/lib/availability/sync.test.ts` **(חדש)** | 18 | אימות שחסימה באמת נסגרה ב-Beds24: פענוח `/inventory/rooms/availability` ו-`/inventory/rooms/calendar` (כולל `Blackout` באותיות שונות ו-`numAvail <= 0`), `findStillOpenDates` (פתוח רק עם ראיה חיובית), `blockedDatesByRoom`, `bookableInBeds24` / `markUnsyncedBlocks`, `verifyDatesBlocked` (בדיקה חוזרת אחת, `null` כש-Beds24 לא זמין), `findUnappliedBlocks`, `pushBlackout` | HOS-31 — מונע הצגת "התאריכים נסגרו" כשהערוצים עדיין מוכרים את התאריך |
 | 10f | `src/lib/dashboard/unsyncedBlocks.test.ts` **(חדש)** | 3 | `formatShortDate`, `getUnsyncedBlockedDates` (ממוין, ייחודי, בלי תאריכי עבר), `dateFromKey` בלי הזזת UTC | עזרי צד-לקוח לבאנר "תאריכים שחסמת עדיין פתוחים" |
+| 10g | `src/lib/bookings/bookingOwnership.test.ts` **(חדש)** | 11 | בעלות על הזמנה: `findBookingLocation` (תשובת `{ data }` או מערך, התעלמות מהזמנות אחרות, נכס או חדר חסרים) ו-`isBookingOwnedBy` (חדר של המשתמש, חדר זר, נכס אחר עם אותו מזהה חדר, משתמש בלי נכס) | פונקציות טהורות. השליפה מ-Beds24 נבדקת ב-`bookings/route.test.ts` |
+| 10h | `src/lib/bookings/bookingSchemas.test.ts` **(חדש)** | 25 | סכמות זוד ליצירה, עדכון וביטול הזמנה: הגוף שלוח הבקרה שולח בכל אחד מהם עובר; שדה לא מוכר, תאריך לא תקין, יציאה לפני הגעה, מספר אורחים לא תקין, סטטוס לא מוכר ומזהה לא מספרי נדחים | הדוגמאות התקינות מועתקות מהגופים ש-`DashboardClient.tsx` שולח |
 
 ## שכבה 2 — אינטגרציה (Integration, Vitest + מוקים)
 
@@ -55,6 +57,7 @@
 | 17 | `src/app/api/dashboard/review-reminders/send-now/route.test.ts` **(חדש)** | 7 | כפתור "הפעל שליחה עבור אתמול" בפרופיל: 401 ללא סשן, 403 למשתמש דמו, 400 בלי חיבור Beds24, **ריצה מוצלחת עם access token בלבד בלי refresh token** (בדיקת רגרסיה לאותו באג), ריצה מול `processReviewRemindersForUser` עם משתמש הסשן ותאריך "אתמול" כברירת מחדל, תאריך מפורש תקין, נפילה ל"אתמול" בתאריך לא תקין | מוקים ל-`next-auth`, ל-`processReviewRemindersForUser` ול-`getYesterdayInIsrael`; מפעיל את אותה לוגיקה אמיתית שהקרון היומי מפעיל, עבור המשתמש המחובר בלבד |
 | 17b | `src/lib/availability/reconcile.test.ts` **(חדש)** | 8 | `groupManualBlocks`, `listManualBlocks` (רק `is_manual_block` בחלון התאריכים), הודעת WhatsApp לבעל הנכס, `reconcileRoomBlocks`: אין פעולה כשהכול סגור, סגירה מחדש + אימות + התראה כשיש סטייה, דיווח כשל כש-Beds24 דוחה, אין נגיעה כש-Beds24 לא זמין | מוקים ל-`@/lib/availability/sync` ול-`sendWhatsAppToAll`; Supabase דרך `createFakeSupabaseClient` |
 | 17c | `src/app/api/cron/block-sync/route.test.ts` **(חדש)** | 4 | שומר-הרשאה (`CRON_SECRET`), חלון תאריכים מהיום לשנה קדימה, סכימת תוצאות, בידוד חדר שנכשל | מוקים ל-`listManualBlocks` / `reconcileRoomBlocks` |
+| 17d | `src/app/api/dashboard/bookings/route.test.ts` | 36 | התחברות ובעלות על חדר בכל ארבע הפעולות; **בעלות על הזמנה לפי מזהה** בעדכון ובביטול (403 להזמנה בחדר של משתמש אחר, 404 כשההזמנה לא נמצאה, 502 כשהשליפה נכשלת, ובכל המקרים בלי כתיבה ל-Beds24); הנכס נלקח מהחשבון והחדר מההזמנה עצמה; העברת הזמנה לחדר אחר של אותו משתמש; 400 על קלט לא תקין ביצירה, בעדכון ובביטול | מוק ל-`fetchWithTokenRefresh`: הקריאה הראשונה היא שליפת ההזמנה (`lookupResponse`) והשנייה היא הכתיבה |
 
 ## שכבה 3 — E2E מדומה (Playwright)
 
@@ -79,6 +82,9 @@
 | `src/lib/availability/blocking.ts` | `src/lib/availability/blocking.test.ts` (יחידה) + `src/app/api/dashboard/rooms/route.test.ts` (אינטגרציה, דרך ה-route) |
 | `src/lib/dashboard/calendarDates.ts` | `src/lib/dashboard/calendarDates.test.ts` |
 | `src/app/api/dashboard/rooms/route.ts` | `src/app/api/dashboard/rooms/route.test.ts` |
+| `src/app/api/dashboard/bookings/route.ts` | `src/app/api/dashboard/bookings/route.test.ts` |
+| `src/lib/bookings/bookingOwnership.ts` | `src/lib/bookings/bookingOwnership.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
+| `src/lib/bookings/bookingSchemas.ts` | `src/lib/bookings/bookingSchemas.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/availability/sync.ts` | `src/lib/availability/sync.test.ts` + `src/app/api/dashboard/rooms/route.test.ts` (אימות חסימה ב-POST, סימון `unsynced` ב-GET) |
 | `src/lib/availability/reconcile.ts` / `src/app/api/cron/block-sync/route.ts` | `src/lib/availability/reconcile.test.ts` + `src/app/api/cron/block-sync/route.test.ts` |
 | `src/app/dashboard/components/UnsyncedBlocksBanner.tsx` / `src/lib/dashboard/unsyncedBlocks.ts` | `e2e/unsynced-blocks-banner.spec.ts` + `src/lib/dashboard/unsyncedBlocks.test.ts` |
