@@ -21,6 +21,7 @@ interface CalendarPayloadEntry {
   to?: string
   numAvail?: number
   price1?: number
+  minStay?: number
   override?: string
 }
 
@@ -159,7 +160,7 @@ export function buildCacheRowsFromPayload(
           date,
           num_avail: effectiveNumAvail,
           price: e.price1 ?? 0,
-          min_stay: 1,
+          min_stay: e.minStay ?? 1,
           cached_at: now,
           is_manual_block: isManualBlock,
         })
@@ -170,9 +171,72 @@ export function buildCacheRowsFromPayload(
   return byRoom
 }
 
+/** The cache columns a calendar entry actually set. A field the entry did not send is left out, so it is never overwritten. */
+export interface CacheFieldUpdate {
+  num_avail?: number
+  is_manual_block?: boolean
+  price?: number
+  min_stay?: number
+}
+
+export interface CacheUpdateGroup {
+  fields: CacheFieldUpdate
+  dates: string[]
+}
+
+function fieldsFromEntry(e: CalendarPayloadEntry): CacheFieldUpdate {
+  const fields: CacheFieldUpdate = {}
+  if (e.numAvail !== undefined || e.override) {
+    const isManualBlock = e.override === 'blackout' || e.numAvail === 0
+    fields.num_avail = isManualBlock ? 0 : (e.numAvail ?? 1)
+    fields.is_manual_block = isManualBlock
+  }
+  if (typeof e.price1 === 'number' && e.price1 > 0) fields.price = e.price1
+  if (typeof e.minStay === 'number' && e.minStay >= 1) fields.min_stay = e.minStay
+  return fields
+}
+
 /**
- * Write numAvail values from a POST payload to availability_cache so the
- * next GET can return correct blocking state without relying on Beds24 GET.
+ * The updates a POST payload implies for rows that are already cached, grouped per room and
+ * then by identical field values, so each group is one UPDATE. Pure function — no I/O.
+ * Unlike `buildCacheRowsFromPayload`, a pure price/minStay entry counts too: it updates the
+ * cached price and minimum stay without touching availability.
+ */
+export function buildCacheUpdatesFromPayload(
+  normalizedPayload: unknown,
+  defaultRoomId: string | undefined,
+): Record<string, CacheUpdateGroup[]> {
+  const items = Array.isArray(normalizedPayload) ? normalizedPayload : [normalizedPayload]
+  const byRoom: Record<string, Map<string, CacheUpdateGroup>> = {}
+
+  for (const item of items) {
+    const it = item as RoomsPostItem
+    const roomId = String(it.roomId ?? defaultRoomId ?? '')
+    if (!roomId || !it.calendar?.length) continue
+    const groups = (byRoom[roomId] ??= new Map())
+
+    for (const entry of it.calendar) {
+      const e = entry as CalendarPayloadEntry
+      if (!e.from) continue
+      const fields = fieldsFromEntry(e)
+      if (Object.keys(fields).length === 0) continue
+
+      const key = JSON.stringify(fields)
+      const group = groups.get(key) ?? { fields, dates: [] }
+      group.dates.push(...expandDateRangeLocal(e.from, e.to ?? e.from))
+      groups.set(key, group)
+    }
+  }
+
+  return Object.fromEntries(Object.entries(byRoom).map(([roomId, groups]) => [roomId, [...groups.values()]]))
+}
+
+/**
+ * Mirror a successful calendar POST into availability_cache, so the next GET and the
+ * public booking site show the new availability, price and minimum stay without
+ * waiting for a full refresh from Beds24.
+ * - Rows already cached: only the fields the payload set are updated.
+ * - Dates not cached yet: inserted only when the payload sets availability.
  */
 export async function writeCacheAvailability(
   normalizedPayload: unknown,
@@ -182,30 +246,22 @@ export async function writeCacheAvailability(
 ): Promise<void> {
   try {
     const now = new Date().toISOString()
-    const byRoom = buildCacheRowsFromPayload(normalizedPayload, userId, defaultRoomId, propertyId, now)
     const supabase = createServiceRoleClient()
 
-    for (const rows of Object.values(byRoom)) {
+    for (const [roomId, groups] of Object.entries(buildCacheUpdatesFromPayload(normalizedPayload, defaultRoomId))) {
+      for (const { fields, dates } of groups) {
+        await supabase
+          .from('availability_cache')
+          .update({ ...fields, cached_at: now })
+          .eq('user_id', userId)
+          .eq('room_id', roomId)
+          .in('date', dates)
+      }
+    }
+
+    const insertRows = buildCacheRowsFromPayload(normalizedPayload, userId, defaultRoomId, propertyId, now)
+    for (const rows of Object.values(insertRows)) {
       if (!rows.length) continue
-      // Upsert — on conflict update num_avail, is_manual_block, and cached_at to preserve existing price/min_stay.
-      // We do this by first trying UPDATE, then INSERT for any missing rows.
-      const dates = rows.map((r) => r.date)
-      const numAvail = rows[0].num_avail // same per batch (blockDates/unblockDates send uniform value)
-      const isManualBlock = rows[0].is_manual_block
-      const roomIdStr = rows[0].room_id
-
-      await supabase
-        .from('availability_cache')
-        .update({
-          num_avail: numAvail,
-          is_manual_block: isManualBlock,
-          cached_at: now,
-        })
-        .eq('user_id', userId)
-        .eq('room_id', roomIdStr)
-        .in('date', dates)
-
-      // Insert rows that didn't exist yet (e.g. brand-new date range)
       await supabase
         .from('availability_cache')
         .upsert(rows, { onConflict: 'user_id,room_id,date', ignoreDuplicates: true })

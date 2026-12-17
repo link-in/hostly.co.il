@@ -5,7 +5,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-const calendar = [{ from: '2026-11-05', to: '2026-11-06', price1: 650 }]
+const calendar = [{ from: '2026-11-05', to: '2026-11-06', price1: 650, minStay: 2 }]
 
 describe('submitBulkPrices', () => {
   const fetchMock = vi.fn()

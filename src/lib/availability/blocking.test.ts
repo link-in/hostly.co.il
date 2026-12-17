@@ -14,6 +14,7 @@ vi.mock('@/lib/supabase/server', () => ({
 import {
   expandDateRangeLocal,
   buildCacheRowsFromPayload,
+  buildCacheUpdatesFromPayload,
   overlayAvailabilityCache,
   writeCacheAvailability,
 } from './blocking'
@@ -296,5 +297,88 @@ describe('writeCacheAvailability', () => {
     }
     const payload = [{ roomId: 638851, calendar: [{ from: '2026-07-12', to: '2026-07-12', numAvail: 0 }] }]
     await expect(writeCacheAvailability(payload, 'user-1', undefined, undefined)).resolves.toBeUndefined()
+  })
+})
+
+describe('buildCacheUpdatesFromPayload', () => {
+  it('keeps only the fields each entry set', () => {
+    const payload = [{
+      roomId: 638851,
+      calendar: [
+        { from: '2027-01-07', to: '2027-01-08', price1: 650, minStay: 2 },
+        { from: '2027-01-09', to: '2027-01-09', numAvail: 0, override: 'blackout' },
+      ],
+    }]
+    expect(buildCacheUpdatesFromPayload(payload, undefined)).toEqual({
+      '638851': [
+        { fields: { price: 650, min_stay: 2 }, dates: ['2027-01-07', '2027-01-08'] },
+        { fields: { num_avail: 0, is_manual_block: true }, dates: ['2027-01-09'] },
+      ],
+    })
+  })
+
+  it('merges entries with identical fields into one group', () => {
+    const payload = [{
+      roomId: 638851,
+      calendar: [
+        { from: '2027-01-03', to: '2027-01-06', price1: 400, minStay: 1 },
+        { from: '2027-01-10', to: '2027-01-10', price1: 400, minStay: 1 },
+      ],
+    }]
+    const groups = buildCacheUpdatesFromPayload(payload, undefined)['638851']
+    expect(groups).toHaveLength(1)
+    expect(groups[0].dates).toEqual(['2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-10'])
+  })
+
+  it('ignores a zero price, so a block without a known price never zeroes the cached one', () => {
+    const payload = [{ roomId: 638851, calendar: [{ from: '2027-01-09', numAvail: 1, override: 'none', price1: 0 }] }]
+    expect(buildCacheUpdatesFromPayload(payload, undefined)['638851'][0].fields).toEqual({ num_avail: 1, is_manual_block: false })
+  })
+})
+
+describe('writeCacheAvailability — price and minimum stay', () => {
+  const cachedRow = (date: string, extra: Record<string, unknown> = {}) => ({
+    user_id: 'user-1', room_id: '638851', date, num_avail: 1, price: 400, min_stay: 1, cached_at: 'old', is_manual_block: false, ...extra,
+  })
+
+  it('updates the cached price and minimum stay of a pure price entry, without touching availability', async () => {
+    fakeClient = createFakeSupabaseClient({
+      availability_cache: [cachedRow('2027-01-07', { num_avail: 0, is_manual_block: true }), cachedRow('2027-01-08')],
+    })
+    const payload = [{ roomId: 638851, calendar: [{ from: '2027-01-07', to: '2027-01-08', price1: 650, minStay: 2 }] }]
+
+    await writeCacheAvailability(payload, 'user-1', undefined, undefined)
+
+    const rows = fakeClient.__table('availability_cache')
+    expect(rows).toHaveLength(2)
+    expect(rows.find((r) => r.date === '2027-01-07')).toMatchObject({ price: 650, min_stay: 2, num_avail: 0, is_manual_block: true })
+    expect(rows.find((r) => r.date === '2027-01-08')).toMatchObject({ price: 650, min_stay: 2, num_avail: 1 })
+  })
+
+  it('applies each entry its own availability in a mixed batch', async () => {
+    fakeClient = createFakeSupabaseClient({ availability_cache: [cachedRow('2027-01-09'), cachedRow('2027-01-10', { num_avail: 0, is_manual_block: true })] })
+    const payload = [{
+      roomId: 638851,
+      calendar: [
+        { from: '2027-01-09', numAvail: 0, override: 'blackout' },
+        { from: '2027-01-10', numAvail: 1, override: 'none' },
+      ],
+    }]
+
+    await writeCacheAvailability(payload, 'user-1', undefined, undefined)
+
+    const rows = fakeClient.__table('availability_cache')
+    expect(rows.find((r) => r.date === '2027-01-09')).toMatchObject({ num_avail: 0, is_manual_block: true })
+    expect(rows.find((r) => r.date === '2027-01-10')).toMatchObject({ num_avail: 1, is_manual_block: false })
+  })
+
+  it('inserts a new blocked date with the minimum stay that was sent', async () => {
+    const payload = [{ roomId: 638851, calendar: [{ from: '2027-01-08', numAvail: 0, override: 'blackout', price1: 650, minStay: 2 }] }]
+
+    await writeCacheAvailability(payload, 'user-1', undefined, '306559')
+
+    expect(fakeClient.__table('availability_cache')).toEqual([
+      expect.objectContaining({ date: '2027-01-08', price: 650, min_stay: 2, num_avail: 0, property_id: '306559' }),
+    ])
   })
 })

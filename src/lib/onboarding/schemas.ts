@@ -94,7 +94,8 @@ export type PropertyStepInput = z.infer<typeof propertyStepInputSchema>
 
 export const basePriceStepInputSchema = z.object({
   price: z.number().positive('המחיר חייב להיות חיובי').max(100_000),
-  minStay: z.number().int().min(1).max(60).default(1),
+  /** חסר: מינימום הלילות נקבע לכל לילה לפי הכלל של הנכס (ברירת מחדל: 2 בחמישי ושישי, 1 בשאר). */
+  minStay: z.number().int().min(1).max(60).optional(),
   months: z.number().int().min(1).max(24).default(12),
 })
 export type BasePriceStepInput = z.infer<typeof basePriceStepInputSchema>

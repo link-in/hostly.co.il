@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_MIN_STAY_INPUT, defaultMinStayForNight, parseMinStayInput } from './minStay'
+import { DEFAULT_MIN_STAY_INPUT, DEFAULT_MIN_STAY_RULE, defaultMinStayForNight, minStayRuleSchema, parseMinStayInput, parseMinStayRuleResponse } from './minStay'
 
 describe('parseMinStayInput', () => {
   // שדה ריק הוא ברירת המחדל: אין ערך מפורש, והמינימום נקבע לפי היום בשבוע.
@@ -32,4 +32,43 @@ describe('defaultMinStayForNight', () => {
       expect(defaultMinStayForNight(new Date(2026, 11, day))).toBe(1)
     }
   })
+})
+
+describe('defaultMinStayForNight with a property rule', () => {
+  const rule = { weekendMinStay: 3, midweekMinStay: 2 }
+
+  it('uses the property values instead of the defaults', () => {
+    expect(defaultMinStayForNight(new Date(2026, 11, 17), rule)).toBe(3)
+    expect(defaultMinStayForNight(new Date(2026, 11, 20), rule)).toBe(2)
+  })
+})
+
+describe('minStayRuleSchema', () => {
+  it('accepts whole numbers from 1 to 365', () => {
+    expect(minStayRuleSchema.safeParse({ weekendMinStay: 2, midweekMinStay: 1 }).success).toBe(true)
+    expect(minStayRuleSchema.safeParse({ weekendMinStay: 365, midweekMinStay: 1 }).success).toBe(true)
+  })
+
+  it.each([
+    [{ weekendMinStay: 0, midweekMinStay: 1 }],
+    [{ weekendMinStay: 2, midweekMinStay: 1.5 }],
+    [{ weekendMinStay: 366, midweekMinStay: 1 }],
+    [{ weekendMinStay: 2 }],
+    [{ weekendMinStay: 2, midweekMinStay: 1, extra: true }],
+  ])('rejects %j', (rule) => {
+    expect(minStayRuleSchema.safeParse(rule).success).toBe(false)
+  })
+})
+
+describe('parseMinStayRuleResponse', () => {
+  it('reads the rule from the route response', () => {
+    expect(parseMinStayRuleResponse({ rule: { weekendMinStay: 3, midweekMinStay: 2 } })).toEqual({ weekendMinStay: 3, midweekMinStay: 2 })
+  })
+
+  it.each([[null], [{}], [{ rule: { weekendMinStay: 0, midweekMinStay: 1 } }], ['oops']])(
+    'falls back to the default rule for %j',
+    (json) => {
+      expect(parseMinStayRuleResponse(json)).toEqual(DEFAULT_MIN_STAY_RULE)
+    },
+  )
 })

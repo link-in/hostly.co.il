@@ -12,7 +12,13 @@ export function BasePriceStep({ api, overview, record, status, onChanged }: Step
   const { running, error, run } = useStepAction(onChanged)
   const done = readData<BasePriceResult>(record)
   const [price, setPrice] = useState<number>(done.price ?? 500)
-  const [minStay, setMinStay] = useState<number>(done.minStay ?? 1)
+  // ריק: מינימום הלילות נקבע לכל לילה לפי הכלל של הנכס.
+  const [minStay, setMinStay] = useState<string>(done.minStay !== undefined ? String(done.minStay) : '')
+  const explicitMinStay = minStay.trim() === '' ? undefined : Number(minStay)
+  const doneMinStayText = done.minStayRule
+    ? `מינימום ${done.minStayRule.weekendMinStay} לילות בחמישי ושישי ו-${done.minStayRule.midweekMinStay} בשאר הלילות`
+    : `מינימום ${done.minStay} לילות`
+  const minStayInvalid = explicitMinStay !== undefined && (!Number.isInteger(explicitMinStay) || explicitMinStay < 1 || explicitMinStay > 60)
   const airbnbPrice = Math.round(price * overview.airbnbMultiplier)
   const propertySource = readData<PropertyStepData>(overview.steps.property).source
   const canKeepExistingPrices = propertySource === 'existing' || propertySource === 'airbnbImport'
@@ -24,13 +30,13 @@ export function BasePriceStep({ api, overview, record, status, onChanged }: Step
       )}
       {status === 'done' && (
         <div className="alert alert-success small">
-          מחיר {done.price} ללילה, מינימום {done.minStay} לילות, מ-{done.from} עד {done.to}.
+          מחיר {done.price} ללילה, {doneMinStayText}, מ-{done.from} עד {done.to}.
         </div>
       )}
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          run(() => api.setBasePrice({ price, minStay }))
+          run(() => api.setBasePrice({ price, ...(explicitMinStay !== undefined ? { minStay: explicitMinStay } : {}) }))
         }}
       >
         <div className="row g-3 mb-2">
@@ -40,14 +46,25 @@ export function BasePriceStep({ api, overview, record, status, onChanged }: Step
           </div>
           <div className="col-6">
             <label className="form-label fw-semibold" htmlFor="min-stay">מינימום לילות</label>
-            <input id="min-stay" type="number" className="form-control" min={1} max={60} value={minStay} onChange={(e) => setMinStay(Number(e.target.value))} />
+            <input
+              id="min-stay"
+              type="number"
+              className="form-control"
+              min={1}
+              max={60}
+              value={minStay}
+              placeholder="לפי היום בשבוע"
+              onChange={(e) => setMinStay(e.target.value)}
+              aria-describedby="min-stay-hint"
+            />
+            <div id="min-stay-hint" className="form-text">ריק: לפי הכלל של הנכס (ברירת מחדל: 2 בחמישי ושישי, 1 בשאר הלילות)</div>
           </div>
         </div>
         <p className="text-muted small">
           המחיר ייקבע ל-12 החודשים הקרובים. ב-Airbnb המחיר יוצג כ-{airbnbPrice} ₪, אחרי מכפיל {overview.airbnbMultiplier}.
         </p>
         <div className="d-flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" loading={running} disabled={price <= 0}>
+          <Button type="submit" variant="primary" loading={running} disabled={price <= 0 || minStayInvalid}>
             {running ? 'שומר...' : status === 'done' ? 'עדכן מחיר' : 'שמור מחיר'}
           </Button>
           {canKeepExistingPrices && status !== 'done' && status !== 'skipped' && (

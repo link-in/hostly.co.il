@@ -12,11 +12,14 @@ import {
   type PriceNight,
 } from '@/lib/dashboard/bulkPrice'
 import { submitBulkPrices } from '@/lib/dashboard/bulkPriceClient'
+import { DEFAULT_MIN_STAY_RULE, type MinStayRule } from '@/lib/dashboard/minStay'
 
 interface BulkMonthPriceFormProps {
   /** החודש המוצג כרגע ביומן. */
   month: Date
   roomId?: string
+  /** כלל מינימום הלילות של הנכס. כל לילה מקבל מינימום לפי היום בשבוע. */
+  minStayRule?: MinStayRule
   /** נקרא אחרי עדכון מוצלח, עם הלילות שעודכנו. */
   onApplied?: (nights: PriceNight[]) => Promise<void> | void
   disabled?: boolean
@@ -40,7 +43,7 @@ function describeUpdate({ input, nights }: PendingUpdate): string {
   return parts.join(' ו-')
 }
 
-export function BulkMonthPriceForm({ month, roomId, onApplied, disabled = false }: BulkMonthPriceFormProps) {
+export function BulkMonthPriceForm({ month, roomId, minStayRule = DEFAULT_MIN_STAY_RULE, onApplied, disabled = false }: BulkMonthPriceFormProps) {
   const [open, setOpen] = useState(false)
   const [weekendPrice, setWeekendPrice] = useState('')
   const [midweekPrice, setMidweekPrice] = useState('')
@@ -69,7 +72,7 @@ export function BulkMonthPriceForm({ month, roomId, onApplied, disabled = false 
     if (!pending) return
     setSaving(true)
     try {
-      await submitBulkPrices(roomId, buildBulkCalendar(pending.nights))
+      await submitBulkPrices(roomId, buildBulkCalendar(pending.nights, minStayRule))
       await onApplied?.(pending.nights)
       toast.success(`מחירי ${monthLabel} עודכנו (${pending.nights.length} לילות)`)
       setPending(null)
@@ -152,7 +155,7 @@ export function BulkMonthPriceForm({ month, roomId, onApplied, disabled = false 
           {pending ? (
             <div className="rounded-3 p-3 mb-2" style={{ background: '#FFF7ED', border: '1px solid #FED7AA' }} data-testid="bulk-price-confirm">
               <div className="small mb-2" style={{ color: '#9A3412' }}>
-                יעודכנו {describeUpdate(pending)}, מהיום ועד סוף החודש. מחירים שהוגדרו ידנית בלילות האלה יוחלפו.
+                יעודכנו {describeUpdate(pending)}, מהיום ועד סוף החודש. מחירים שהוגדרו ידנית בלילות האלה יוחלפו. מינימום הלילות יוגדר לפי הכלל של הנכס: {minStayRule.weekendMinStay} בחמישי ושישי, {minStayRule.midweekMinStay} בשאר הלילות.
               </div>
               <div className="d-flex gap-2">
                 <button

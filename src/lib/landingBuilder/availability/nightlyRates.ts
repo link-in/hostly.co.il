@@ -41,11 +41,20 @@ export interface StayQuote {
   meetsMinStay: boolean
 }
 
+/**
+ * The minimum stay that applies to a stay. The rooms in Beds24 use the `stayThrough` rule:
+ * every night of the stay must meet its own minimum, so the strictest night wins.
+ * A stay of Wednesday–Thursday (one night 1, one night 2) needs 2 nights.
+ */
+export function stayMinStay(rates: NightlyRates, nights: readonly string[]): number {
+  return nights.reduce((strictest, iso) => Math.max(strictest, rates?.get(iso)?.minStay ?? 1), 1)
+}
+
 /** Direct booking: nightly prices as set in Beds24, no channel multiplier. */
 export function quoteStay(rates: NightlyRates, range: StayRange): StayQuote {
   const nights = stayNights(range)
   const checkInRate = range.checkIn ? rates?.get(range.checkIn) : undefined
-  const minStay = checkInRate?.minStay ?? 1
+  const minStay = nights.length > 0 ? stayMinStay(rates, nights) : (checkInRate?.minStay ?? 1)
   const prices = nights.map((iso) => rates?.get(iso)?.price)
   const total = rates && prices.length > 0 && prices.every((price) => price !== undefined)
     ? prices.reduce<number>((sum, price) => sum + (price ?? 0), 0)

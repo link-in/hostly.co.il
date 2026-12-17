@@ -40,4 +40,16 @@ describe('buildPriceCalendar', () => {
   it('returns an empty list when no nights are selected', () => {
     expect(buildPriceCalendar([], 500)).toEqual([])
   })
+
+  it('splits by the property rule when one is given', () => {
+    expect(buildPriceCalendar([16, 17, 18].map(december), 700, undefined, { weekendMinStay: 3, midweekMinStay: 2 })).toEqual([
+      { from: '2026-12-16', to: '2026-12-16', minStay: 2, price1: 700, numAvail: 1, override: 'none' },
+      { from: '2026-12-17', to: '2026-12-18', minStay: 3, price1: 700, numAvail: 1, override: 'none' },
+    ])
+  })
+
+  it('an explicit value still wins over the property rule', () => {
+    const calendar = buildPriceCalendar([16, 17].map(december), 700, 4, { weekendMinStay: 3, midweekMinStay: 2 })
+    expect(calendar.map((entry) => entry.minStay)).toEqual([4])
+  })
 })

@@ -333,6 +333,31 @@ describe('existing property in the client sub-account', () => {
   })
 })
 
+describe('base price minimum stay', () => {
+  const calendarSent = (beds24: ReturnType<typeof useBeds24>) =>
+    (beds24.callsTo('POST', '/inventory/rooms/calendar')[0].body as Array<{ calendar: Array<{ minStay: number }> }>)[0].calendar
+
+  it('writes the minimum stay by day of week from the property rule when no single value is given', async () => {
+    const beds24 = useBeds24()
+    await runPropertyStep(USER_ID, createInput)
+    await db.from('property_settings').insert({ user_id: USER_ID, property_id: '301', weekend_min_stay: 3, midweek_min_stay: 2 })
+
+    const result = await runBasePriceStep(USER_ID, { price: 600, months: 12 })
+
+    expect(new Set(calendarSent(beds24).map((entry) => entry.minStay))).toEqual(new Set([2, 3]))
+    expect(result.data).toMatchObject({ minStayRule: { weekendMinStay: 3, midweekMinStay: 2 } })
+  })
+
+  it('falls back to the default rule for a property without settings', async () => {
+    const beds24 = useBeds24()
+    await runPropertyStep(USER_ID, createInput)
+
+    await runBasePriceStep(USER_ID, { price: 600, months: 12 })
+
+    expect(new Set(calendarSent(beds24).map((entry) => entry.minStay))).toEqual(new Set([1, 2]))
+  })
+})
+
 describe('step ordering and repeats', () => {
   it('refuses steps whose prerequisites are missing', async () => {
     useBeds24()
