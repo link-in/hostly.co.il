@@ -54,9 +54,14 @@ test('updates the shown month with weekend and midweek prices after confirmation
   const prices = new Set(calendar.map((entry) => entry.price1))
   expect([...prices].every((price) => price === 650 || price === 400)).toBe(true)
   for (const entry of calendar) {
-    // Prices only: no availability fields, so blocks and bookings stay as they are.
-    expect(Object.keys(entry).sort()).toEqual(['from', 'price1', 'to'])
+    // Price and minimum stay only: no availability fields, so blocks and bookings stay as they are.
+    expect(Object.keys(entry).sort()).toEqual(['from', 'minStay', 'price1', 'to'])
     expect(String(entry.from) >= todayKey()).toBe(true)
+    // Default rule (the demo user has no property settings): 2 nights on Thursday and Friday, 1 otherwise.
+    const [year, month, day] = String(entry.from).split('-').map(Number)
+    const isWeekendNight = [4, 5].includes(new Date(year, month - 1, day).getDay())
+    expect(entry.minStay).toBe(isWeekendNight ? 2 : 1)
+    expect(entry.price1).toBe(isWeekendNight ? 650 : 400)
   }
 })
 
