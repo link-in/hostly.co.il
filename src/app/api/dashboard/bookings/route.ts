@@ -13,6 +13,8 @@ import { notifyOwnersOfBookingCancellation } from '@/lib/notifications/bookingAl
 import { buildOwnerPhoneList } from '@/lib/notifications/ownerPhones'
 import { sendOwnerCopyOfGuestMessage } from '@/lib/notifications/ownerCopy'
 import { refreshRoomCache } from '@/lib/availability/cache'
+import { loadOwnedBooking } from '@/lib/bookings/bookingOwnership'
+import { parseCancelBookingBody, parseCreateBookingBody, parseUpdateBookingBody } from '@/lib/bookings/bookingSchemas'
 import { detectAndMarkCreditError } from '@/lib/beds24/creditGuard'
 
 export const dynamic = 'force-dynamic'  // Allow POST requests for creating bookings
@@ -115,22 +117,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 })
   }
 
-  // Extract payload and sendWhatsApp flag
-  let payload: unknown
-  let sendWhatsApp = true // Default: send WhatsApp
-  let requestedRoomId: string | undefined
-  
-  if (requestBody && typeof requestBody === 'object' && 'bookings' in requestBody) {
-    // New format: { bookings: [...], sendWhatsApp: true/false, roomId?: string }
-    payload = (requestBody as { bookings: unknown }).bookings
-    sendWhatsApp = (requestBody as { sendWhatsApp?: boolean }).sendWhatsApp ?? true
-    requestedRoomId = (requestBody as { roomId?: string }).roomId
-    console.log('📧 sendWhatsApp flag:', sendWhatsApp)
-    if (requestedRoomId) console.log('🚪 Booking for specific room:', requestedRoomId)
-  } else {
-    // Old format: direct array or object (for backwards compatibility)
-    payload = requestBody
-  }
+  // { bookings: [...], sendWhatsApp?, roomId? } or the old format (one booking or an array)
+  const parsed = parseCreateBookingBody(requestBody)
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  const { bookings, sendWhatsApp, roomId: requestedRoomId } = parsed.value
 
   // 🎭 Demo Mode Protection: Block real actions for demo users
   if (session?.user?.isDemo) {
@@ -158,9 +148,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Missing BEDS24_PROPERTY_ID or BEDS24_ROOM_ID' }, { status: 500 })
   }
 
-  const normalizedPayload = Array.isArray(payload)
-    ? payload.map((item) => normalizeBookingItem(item as Record<string, unknown>, propertyId, roomId))
-    : [normalizeBookingItem(payload as Record<string, unknown>, propertyId, roomId)]
+  const normalizedPayload = bookings.map((item) => normalizeBookingItem(item, propertyId, roomId))
 
   console.log('Beds24 booking payload', normalizedPayload)
 
@@ -429,7 +417,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Missing bookingId in request' }, { status: 400 })
   }
 
-  // 🎭 Demo Mode Protection
+  // 🎭 Demo Mode Protection (demo bookings have mock ids like `res_1002`, so this comes before validation)
   if (session?.user?.isDemo) {
     console.log('🎭 Demo user attempted to update booking - returning fake success')
     return NextResponse.json({
@@ -438,25 +426,29 @@ export async function PATCH(request: Request) {
       demo: true,
     })
   }
+
+  const parsed = parseUpdateBookingBody(requestBody)
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
   
   const propertyId = scope.propertyId
-  const roomId = scope.roomIds[0]
 
-  if (!propertyId || !roomId) {
+  if (!propertyId || scope.roomIds.length === 0) {
     return NextResponse.json({ error: 'Missing BEDS24_PROPERTY_ID or BEDS24_ROOM_ID' }, { status: 500 })
   }
 
-  const { bookingId, ...updates } = requestBody as Record<string, unknown>
+  // The property always comes from the account; a client-sent propertyId is ignored
+  const { bookingId, propertyId: _clientPropertyId, isChannelBooking: _isChannelBooking, ...updates } = parsed.value
 
-  // A room sent by the client must be one of the user's rooms
+  // A room sent by the client (moving the booking) must be one of the user's rooms
+  const hasRequestedRoom = updates.roomId !== undefined && updates.roomId !== null && String(updates.roomId).trim() !== ''
   const requestedRoom = resolveRoomId(scope, updates.roomId)
   if (!requestedRoom.ok) return requestedRoom.response
 
-  // Validate required fields
-  if (!bookingId || typeof bookingId !== 'string' && typeof bookingId !== 'number') {
-    console.error('❌ Invalid bookingId:', bookingId)
-    return NextResponse.json({ error: 'Invalid bookingId format' }, { status: 400 })
-  }
+  const userTokens = extractUserTokens(session)
+
+  // The booking itself must belong to the user — the id comes from the client
+  const owned = await loadOwnedBooking({ baseUrl: getBaseUrl(), scope, bookingId, userTokens, userId: session.user.id })
+  if (!owned.ok) return owned.response
 
   // Build update payload for Beds24 V2 API
   // IMPORTANT: Per official Beds24 documentation:
@@ -466,8 +458,8 @@ export async function PATCH(request: Request) {
   // - Only include fields that need updating
   const booking: Record<string, unknown> = {
     id: bookingId, // CRITICAL: use 'id' field for updates
-    propertyId: (updates.propertyId as string) || propertyId, // Include required fields
-    roomId: (updates.roomId as string) || roomId,
+    propertyId, // Include required fields
+    roomId: hasRequestedRoom ? requestedRoom.roomId : owned.booking.roomId,
   }
 
   // Add only fields that are actually being updated
@@ -530,8 +522,6 @@ export async function PATCH(request: Request) {
 
   console.log('📝 Updating booking in Beds24:', bookingId)
   console.log('📦 Update payload:', JSON.stringify(booking, null, 2))
-
-  const userTokens = extractUserTokens(session)
 
   try {
     // CORRECT METHOD per Beds24 V2 documentation:
@@ -699,41 +689,37 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Missing bookingId in request' }, { status: 400 })
   }
 
-  const {
-    bookingId,
-    source,
-    propertyId,
-    roomId,
-    arrival,
-    departure,
-    guestName,
-    guestPhone,
-  } = requestBody as Record<string, unknown>
+  const parsed = parseCancelBookingBody(requestBody)
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  const { bookingId, source, arrival, departure, guestName, guestPhone } = parsed.value
 
   // Log booking source for audit
   console.log(`🗑️ Cancelling booking: ${bookingId} (source: ${source || 'unknown'})`)
-  
-  // Validate required fields
-  if (!propertyId || !roomId) {
-    console.error('❌ Missing propertyId or roomId:', { bookingId, propertyId, roomId })
+
+  if (!scope.propertyId || scope.roomIds.length === 0) {
     return NextResponse.json(
       { error: 'Missing required fields: propertyId and roomId' },
       { status: 400 }
     )
   }
 
-  // The room sent by the client must be one of the user's rooms
-  const requestedRoom = resolveRoomId(scope, roomId)
+  // A room sent by the client must be one of the user's rooms
+  const requestedRoom = resolveRoomId(scope, parsed.value.roomId)
   if (!requestedRoom.ok) return requestedRoom.response
 
   const userTokens = extractUserTokens(session)
 
+  // The booking itself must belong to the user; its property and room come from Beds24, not the client
+  const owned = await loadOwnedBooking({ baseUrl: getBaseUrl(), scope, bookingId, userTokens, userId: session.user.id })
+  if (!owned.ok) return owned.response
+  const { propertyId, roomId } = owned.booking
+
   try {
     // Cancel the booking using POST method (same as update)
     // POST /bookings with array containing booking with status=0
-    const bookingIdInt = typeof bookingId === 'string' ? parseInt(bookingId, 10) : bookingId
-    const propertyIdInt = typeof propertyId === 'string' ? parseInt(propertyId, 10) : propertyId
-    const roomIdInt = typeof roomId === 'string' ? parseInt(roomId, 10) : roomId
+    const bookingIdInt = parseInt(bookingId, 10)
+    const propertyIdInt = parseInt(propertyId, 10)
+    const roomIdInt = parseInt(roomId, 10)
     
     const cancelUrl = `${getBaseUrl()}/bookings`
     
@@ -785,9 +771,9 @@ export async function DELETE(request: Request) {
 
     const sendCancelWhatsApp = () =>
       notifyOwnersOfBookingCancellation({
-        bookingId: bookingIdInt as number | string,
-        propertyId: propertyIdInt as number | string,
-        roomId: roomIdInt as number | string,
+        bookingId: bookingIdInt,
+        propertyId: propertyIdInt,
+        roomId: roomIdInt,
         guestName: typeof guestName === 'string' && guestName.trim() ? guestName.trim() : 'אורח',
         guestPhone: typeof guestPhone === 'string' ? guestPhone : undefined,
         arrival: typeof arrival === 'string' ? arrival : '',
