@@ -417,6 +417,113 @@ describe('POST /api/dashboard/rooms — block verification', () => {
   })
 })
 
+describe('/api/dashboard/rooms — access control', () => {
+  const FOREIGN_ROOM_ID = 999999
+  const pricePayload = (roomId?: number) => [
+    { ...(roomId ? { roomId } : {}), calendar: [{ from: '2026-10-24', to: '2026-10-24', price1: 700 }] },
+  ]
+
+  it('GET answers 401 without a session and never reaches Beds24, even when the env names a property', async () => {
+    vi.stubEnv('BEDS24_PROPERTY_ID', String(BEDS24_PROPERTY_ID))
+    vi.stubEnv('BEDS24_ROOM_ID', String(BEDS24_ROOM_ID))
+    vi.mocked(getServerSession).mockResolvedValue(null)
+    mockBeds24()
+
+    const response = await GET(getRequest())
+
+    expect(response.status).toBe(401)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it('POST answers 401 without a session and never reaches Beds24, even when the env names a property', async () => {
+    vi.stubEnv('BEDS24_PROPERTY_ID', String(BEDS24_PROPERTY_ID))
+    vi.stubEnv('BEDS24_ROOM_ID', String(BEDS24_ROOM_ID))
+    vi.mocked(getServerSession).mockResolvedValue(null)
+    mockBeds24()
+
+    const response = await POST(postRequest(pricePayload(BEDS24_ROOM_ID)))
+
+    expect(response.status).toBe(401)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+    expect(fakeClient.__table('availability_cache')).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
+  it('GET answers 403 for a room that does not belong to the user', async () => {
+    mockBeds24()
+
+    const response = await GET(getRequest(`roomId=${FOREIGN_ROOM_ID}`))
+
+    expect(response.status).toBe(403)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+  })
+
+  it('POST answers 403 for a room that does not belong to the user and writes nothing', async () => {
+    mockBeds24()
+
+    const response = await POST(postRequest(pricePayload(FOREIGN_ROOM_ID)))
+
+    expect(response.status).toBe(403)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+    expect(fakeClient.__table('availability_cache')).toHaveLength(0)
+  })
+
+  it('POST rejects the whole request when only one of its rooms is foreign', async () => {
+    mockBeds24()
+
+    const response = await POST(postRequest([...pricePayload(BEDS24_ROOM_ID), ...pricePayload(FOREIGN_ROOM_ID)]))
+
+    expect(response.status).toBe(403)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+  })
+
+  it('POST sends the room and property of the user when the request names no room', async () => {
+    mockBeds24()
+
+    const response = await POST(postRequest(pricePayload()))
+
+    expect(response.status).toBe(200)
+    const postCall = vi.mocked(fetchWithTokenRefresh).mock.calls.find((call) => call[1]?.method === 'POST')
+    expect(JSON.parse(postCall![1]!.body as string)).toEqual([
+      { roomId: BEDS24_ROOM_ID, propertyId: BEDS24_PROPERTY_ID, calendar: [{ from: '2026-10-24', to: '2026-10-24', price1: 700 }] },
+    ])
+  })
+})
+
+describe('POST /api/dashboard/rooms — input validation', () => {
+  const entry = { from: '2026-10-24', to: '2026-10-24' }
+
+  it.each([
+    ['a minimum stay of zero', [{ roomId: BEDS24_ROOM_ID, calendar: [{ ...entry, minStay: 0, price1: 700 }] }]],
+    ['a fractional minimum stay', [{ roomId: BEDS24_ROOM_ID, calendar: [{ ...entry, minStay: 1.2, price1: 700 }] }]],
+    ['a negative price', [{ roomId: BEDS24_ROOM_ID, calendar: [{ ...entry, price1: -5 }] }]],
+    ['a field the dashboard never sends', [{ roomId: BEDS24_ROOM_ID, calendar: [{ ...entry, price1: 700, maxStay: 1 }] }]],
+    ['a property chosen by the client', [{ roomId: BEDS24_ROOM_ID, propertyId: 111111, calendar: [{ ...entry, price1: 700 }] }]],
+    ['a date that does not exist', [{ roomId: BEDS24_ROOM_ID, calendar: [{ from: '2026-02-30', to: '2026-02-30', price1: 700 }] }]],
+    ['an empty calendar', [{ roomId: BEDS24_ROOM_ID, calendar: [] }]],
+    ['a body that is not a calendar update', { hello: 'world' }],
+  ])('answers 400 for %s and never reaches Beds24', async (_name, payload) => {
+    mockBeds24()
+
+    const response = await POST(postRequest(payload))
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain('אינם תקינים')
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+    expect(fakeClient.__table('availability_cache')).toHaveLength(0)
+  })
+
+  it('answers 400 for a body that is not JSON', async () => {
+    const request = new Request('http://localhost/api/dashboard/rooms', { method: 'POST', body: 'not json' })
+
+    const response = await POST(request)
+
+    expect(response.status).toBe(400)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /api/dashboard/rooms — unsynced blocks', () => {
   it('flags a Hostly manual block that Beds24 still reports as bookable', async () => {
     mockBeds24({

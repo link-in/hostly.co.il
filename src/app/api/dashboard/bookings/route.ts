@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
+import { requireDashboardUser, resolveRoomId } from '@/lib/auth/dashboardAccess'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { sendWhatsAppMessage } from '@/lib/whatsapp'
 import { createServerClient } from '@/lib/supabase/server'
@@ -24,16 +23,17 @@ const DEFAULT_BASE_URL = 'https://api.beds24.com/v2'
 const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
 
 export async function GET(request: Request) {
-  // Get session to identify which property/room to fetch
-  const session = await getServerSession(authOptions)
-  
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  // Allow client to override roomId via query param (multi-room support)
+  // The session identifies which property/room to fetch — no session, no data
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+  const propertyId = scope.propertyId
+  // Allow client to override roomId via query param (multi-room support) — only for the user's own rooms
   const requestUrl = new URL(request.url)
-  const roomIdOverride = requestUrl.searchParams.get('roomId')
-  const roomIdRaw = roomIdOverride ?? session?.user?.roomId ?? process.env.BEDS24_ROOM_ID
-  // Extract single roomId - session may store comma-separated list (e.g. "638851:חדר,672381:גן")
-  const roomId = roomIdRaw?.split(',')[0].split(':')[0].trim() || null
+  const room = resolveRoomId(scope, requestUrl.searchParams.get('roomId'))
+  if (!room.ok) return room.response
+  const roomId = room.roomId ?? null
 
   if (!propertyId) {
     return NextResponse.json(
@@ -104,6 +104,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
   let requestBody: unknown
   try {
     requestBody = await request.json()
@@ -128,8 +132,6 @@ export async function POST(request: Request) {
     payload = requestBody
   }
 
-  const session = await getServerSession(authOptions)
-  
   // 🎭 Demo Mode Protection: Block real actions for demo users
   if (session?.user?.isDemo) {
     console.log('🎭 Demo user attempted to create booking - returning fake success')
@@ -145,11 +147,12 @@ export async function POST(request: Request) {
     })
   }
   
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  // Use roomId from request (active tab) if provided, otherwise fall back to first room in session
-  const roomId = requestedRoomId?.split(':')[0].trim()
-    ?? session?.user?.roomId?.split(',')[0].split(':')[0].trim()
-    ?? process.env.BEDS24_ROOM_ID
+  const propertyId = scope.propertyId
+  // Use roomId from request (active tab) if provided — it must be one of the user's rooms —
+  // otherwise fall back to the user's first room
+  const room = resolveRoomId(scope, requestedRoomId)
+  if (!room.ok) return room.response
+  const roomId = room.roomId
 
   if (!propertyId || !roomId) {
     return NextResponse.json({ error: 'Missing BEDS24_PROPERTY_ID or BEDS24_ROOM_ID' }, { status: 500 })
@@ -411,6 +414,10 @@ export async function POST(request: Request) {
 
 // PATCH endpoint for updating existing bookings (Direct bookings only)
 export async function PATCH(request: Request) {
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
   let requestBody: unknown
   try {
     requestBody = await request.json()
@@ -422,8 +429,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Missing bookingId in request' }, { status: 400 })
   }
 
-  const session = await getServerSession(authOptions)
-  
   // 🎭 Demo Mode Protection
   if (session?.user?.isDemo) {
     console.log('🎭 Demo user attempted to update booking - returning fake success')
@@ -434,14 +439,18 @@ export async function PATCH(request: Request) {
     })
   }
   
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  const roomId = session?.user?.roomId?.split(',')[0].split(':')[0].trim() ?? process.env.BEDS24_ROOM_ID
+  const propertyId = scope.propertyId
+  const roomId = scope.roomIds[0]
 
   if (!propertyId || !roomId) {
     return NextResponse.json({ error: 'Missing BEDS24_PROPERTY_ID or BEDS24_ROOM_ID' }, { status: 500 })
   }
 
   const { bookingId, ...updates } = requestBody as Record<string, unknown>
+
+  // A room sent by the client must be one of the user's rooms
+  const requestedRoom = resolveRoomId(scope, updates.roomId)
+  if (!requestedRoom.ok) return requestedRoom.response
 
   // Validate required fields
   if (!bookingId || typeof bookingId !== 'string' && typeof bookingId !== 'number') {
@@ -664,8 +673,11 @@ export async function PATCH(request: Request) {
  * - Works reliably with write:bookings scope
  */
 export async function DELETE(request: Request) {
-  const session = await getServerSession(authOptions)
-  
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+
   // 🎭 Demo Mode Protection
   if (session?.user?.isDemo) {
     console.log('🎭 Demo user attempted to cancel booking - returning fake success')
@@ -709,6 +721,10 @@ export async function DELETE(request: Request) {
       { status: 400 }
     )
   }
+
+  // The room sent by the client must be one of the user's rooms
+  const requestedRoom = resolveRoomId(scope, roomId)
+  if (!requestedRoom.ok) return requestedRoom.response
 
   const userTokens = extractUserTokens(session)
 

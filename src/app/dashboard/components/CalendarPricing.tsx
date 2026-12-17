@@ -14,9 +14,11 @@ import { useSelectedRoom } from '@/lib/rooms/RoomContext'
 import { CalendarSyncButton } from './CalendarSyncButton'
 import { BulkMonthPriceForm } from './BulkMonthPriceForm'
 import { toast } from 'sonner'
-import { normalizeDate, toKey, isSameDay, addDays, buildDateRanges } from '@/lib/dashboard/calendarDates'
+import { normalizeDate, toKey, isSameDay, addDays } from '@/lib/dashboard/calendarDates'
 import { buildBookingMap, isBookedOn, buildBookingSegments } from '@/lib/dashboard/bookingSegments'
 import { getUnsyncedBlockedDates, dateFromKey } from '@/lib/dashboard/unsyncedBlocks'
+import { DEFAULT_MIN_STAY_INPUT, MIDWEEK_MIN_STAY, WEEKEND_MIN_STAY, parseMinStayInput } from '@/lib/dashboard/minStay'
+import { buildPriceCalendar } from '@/lib/dashboard/priceCalendar'
 import UnsyncedBlocksBanner from './UnsyncedBlocksBanner'
 import {
   isAwaitingApprovalStatus,
@@ -75,7 +77,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
   const [selectedDates, setSelectedDates] = useState<Date[]>([])
   const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({})
   const [priceInput, setPriceInput] = useState('')
-  const [minStayInput, setMinStayInput] = useState(1)
+  const [minStayInput, setMinStayInput] = useState(DEFAULT_MIN_STAY_INPUT)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -256,6 +258,11 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
       setSaveError('יש להזין מחיר ללילה.')
       return
     }
+    const minStay = parseMinStayInput(minStayInput)
+    if (!minStay.ok) {
+      setSaveError(minStay.error)
+      return
+    }
     if (saving) {
       return
     }
@@ -263,7 +270,6 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
     setSaveSuccess(null)
     setSaving(true)
 
-    const ranges = buildDateRanges(selectedDates)
     // Prefer selectedRoomId from context (always accurate), fallback to prices data
     const resolvedRoomId =
       selectedRoomId ||
@@ -273,14 +279,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
     const payload = [
       {
         ...(resolvedRoomId ? { roomId: Number(resolvedRoomId) } : {}),
-        calendar: ranges.map((range) => ({
-          from: range.from,
-          to: range.to,
-          minStay: minStayInput,
-          price1: Number(priceInput),
-          numAvail: 1,
-          override: 'none',
-        })),
+        calendar: buildPriceCalendar(selectedDates, Number(priceInput), minStay.value),
       },
     ]
 
@@ -908,8 +907,14 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
                   className="form-control"
                   style={{ background: '#fff', border: '1px solid #CED7E0', color: '#2F3133' }}
                   value={minStayInput}
-                  onChange={(event) => setMinStayInput(Math.max(1, Number(event.target.value)))}
+                  onChange={(event) => setMinStayInput(event.target.value)}
+                  placeholder="לפי יום"
+                  aria-describedby="min-stay-hint"
+                  data-testid="calendar-min-stay-input"
                 />
+                <div id="min-stay-hint" className="form-text" style={{ fontSize: 11 }}>
+                  ריק: {WEEKEND_MIN_STAY} לילות בחמישי ושישי, {MIDWEEK_MIN_STAY} בשאר הימים
+                </div>
               </div>
             </div>
             {saveError ? (

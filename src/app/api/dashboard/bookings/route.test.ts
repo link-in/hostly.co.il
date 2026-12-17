@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { getServerSession } from 'next-auth'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import { PATCH, DELETE } from './route'
+import { GET, POST, PATCH, DELETE } from './route'
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }))
 vi.mock('@/lib/auth/authOptions', () => ({ authOptions: {} }))
@@ -14,6 +14,83 @@ vi.mock('@/lib/supabase/server', () => ({
     from: () => ({ select: () => ({ single: () => Promise.resolve({ data: null, error: null }) }) }),
   }),
 }))
+
+function bookingsRequest(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown, query = '') {
+  return new Request(`http://localhost/api/dashboard/bookings${query}`, {
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  })
+}
+
+describe('/api/dashboard/bookings — access control', () => {
+  const OWNER = { id: 'user-1', propertyId: '306559', roomId: '638851:נוף הרים,672381:גן' }
+  const FOREIGN_ROOM_ID = '999999'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it.each([
+    ['GET', () => GET(bookingsRequest('GET'))],
+    ['POST', () => POST(bookingsRequest('POST', { bookings: [{ arrival: '2026-11-18', departure: '2026-11-20' }] }))],
+    ['PATCH', () => PATCH(bookingsRequest('PATCH', { bookingId: '98765', notes: 'x' }))],
+    ['DELETE', () => DELETE(bookingsRequest('DELETE', { bookingId: '98765', propertyId: '306559', roomId: '638851' }))],
+  ])('%s answers 401 without a session and never reaches Beds24, even when the env names a property', async (_method, call) => {
+    vi.stubEnv('BEDS24_PROPERTY_ID', '306559')
+    vi.stubEnv('BEDS24_ROOM_ID', '638851')
+    vi.mocked(getServerSession).mockResolvedValueOnce(null)
+
+    const res = await call()
+
+    expect(res.status).toBe(401)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    ['GET', () => GET(bookingsRequest('GET', undefined, `?roomId=${FOREIGN_ROOM_ID}`))],
+    ['POST', () => POST(bookingsRequest('POST', { bookings: [{ arrival: '2026-11-18', departure: '2026-11-20' }], roomId: FOREIGN_ROOM_ID }))],
+    ['PATCH', () => PATCH(bookingsRequest('PATCH', { bookingId: '98765', roomId: FOREIGN_ROOM_ID, notes: 'x' }))],
+    ['DELETE', () => DELETE(bookingsRequest('DELETE', { bookingId: '98765', propertyId: '306559', roomId: FOREIGN_ROOM_ID }))],
+  ])('%s answers 403 for a room that does not belong to the user', async (_method, call) => {
+    vi.mocked(getServerSession).mockResolvedValueOnce({ user: OWNER } as any)
+
+    const res = await call()
+
+    expect(res.status).toBe(403)
+    expect(fetchWithTokenRefresh).not.toHaveBeenCalled()
+  })
+
+  it('GET fetches the requested room when it is one of the user rooms', async () => {
+    vi.mocked(getServerSession).mockResolvedValueOnce({ user: OWNER } as any)
+    vi.mocked(fetchWithTokenRefresh).mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    )
+
+    const res = await GET(bookingsRequest('GET', undefined, '?roomId=672381'))
+
+    expect(res.status).toBe(200)
+    const calledUrl = new URL(vi.mocked(fetchWithTokenRefresh).mock.calls[0][0] as string)
+    expect(calledUrl.searchParams.get('roomId')).toBe('672381')
+    expect(calledUrl.searchParams.get('propertyId')).toBe('306559')
+  })
+
+  it('DELETE accepts the raw room field of the account, as the dashboard sends it', async () => {
+    vi.mocked(getServerSession).mockResolvedValueOnce({ user: OWNER } as any)
+    vi.mocked(fetchWithTokenRefresh).mockResolvedValueOnce(
+      new Response(JSON.stringify([{ success: true, modified: { status: 'cancelled' } }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const res = await DELETE(bookingsRequest('DELETE', { bookingId: '94497983', propertyId: '306559', roomId: OWNER.roomId }))
+
+    expect(res.status).toBe(200)
+    const payload = JSON.parse(vi.mocked(fetchWithTokenRefresh).mock.calls[0][1]?.body as string)
+    expect(payload[0]).toMatchObject({ id: 94497983, roomId: 638851, status: 'cancelled' })
+  })
+})
 
 describe('PATCH /api/dashboard/bookings', () => {
   beforeEach(() => {

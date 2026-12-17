@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
+import { requireDashboardUser, resolveRoomId, type DashboardScope } from '@/lib/auth/dashboardAccess'
+import { parseCalendarUpdateBody, type CalendarUpdateEntry, type RoomCalendarUpdate } from '@/lib/dashboard/calendarUpdate'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { overlayAvailabilityCache, writeCacheAvailability, type PriceEntry } from '@/lib/availability/blocking'
 import { detectAndMarkCreditError, isBeds24CreditError } from '@/lib/beds24/creditGuard'
@@ -13,6 +13,12 @@ export const dynamic = 'force-dynamic'
 const DEFAULT_BASE_URL = 'https://api.beds24.com/v2'
 
 const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
+
+interface Beds24RoomCalendarUpdate {
+  roomId: number
+  propertyId: number
+  calendar: CalendarUpdateEntry[]
+}
 
 const normalizeBooleanParam = (value: string | undefined) => {
   if (!value) {
@@ -127,17 +133,20 @@ const extractRowPrice = (row: unknown) => {
 }
 
 export async function GET(request: Request) {
-  const session = await getServerSession(authOptions)
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  // Allow client to override roomId via query param (multi-room support)
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+  const propertyId = scope.propertyId
+  // Allow client to override roomId via query param (multi-room support) — only for the user's own rooms
   const requestUrl = new URL(request.url)
-  const roomIdOverride = requestUrl.searchParams.get('roomId')
-  const roomIdRaw = roomIdOverride ?? session?.user?.roomId ?? process.env.BEDS24_ROOM_ID
-  const roomId = roomIdRaw?.split(',')[0].split(':')[0].trim()
+  const room = resolveRoomId(scope, requestUrl.searchParams.get('roomId'))
+  if (!room.ok) return room.response
+  const roomId = room.roomId
   const includeAvailability = process.env.BEDS24_INCLUDE_AVAILABILITY
 
   if (!propertyId) {
-    return NextResponse.json({ error: 'Missing BEDS24_PROPERTY_ID' }, { status: 500 })
+    return NextResponse.json({ error: 'Missing propertyId — complete onboarding to set up your property.' }, { status: 400 })
   }
 
   const { startDate, endDate } = buildDefaultRange()
@@ -444,34 +453,54 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
-  const session = await getServerSession(authOptions)
-  const propertyId = session?.user?.propertyId ?? process.env.BEDS24_PROPERTY_ID
-  const defaultRoomId = session?.user?.roomId?.split(',')[0].split(':')[0].trim() ?? process.env.BEDS24_ROOM_ID
+/** מצמיד לכל עדכון את הנכס של המשתמש ואת החדר, אחרי שנבדק שהחדר שלו. */
+function buildBeds24CalendarPayload(
+  updates: RoomCalendarUpdate[],
+  scope: DashboardScope,
+  propertyId: string,
+): { ok: true; payload: Beds24RoomCalendarUpdate[] } | { ok: false; response: NextResponse } {
+  const payload: Beds24RoomCalendarUpdate[] = []
+  for (const update of updates) {
+    const room = resolveRoomId(scope, update.roomId)
+    if (!room.ok) return room
+    if (!room.roomId) {
+      return { ok: false, response: NextResponse.json({ error: 'לא מוגדר חדר בחשבון' }, { status: 400 }) }
+    }
+    payload.push({ roomId: Number(room.roomId), propertyId: Number(propertyId), calendar: update.calendar })
+  }
+  return { ok: true, payload }
+}
 
-  let payload: unknown
+export async function POST(request: Request) {
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+  const propertyId = scope.propertyId
+  const defaultRoomId = scope.roomIds[0]
+  if (!propertyId) {
+    return NextResponse.json({ error: 'Missing propertyId — complete onboarding to set up your property.' }, { status: 400 })
+  }
+
+  let body: unknown
   try {
-    payload = await request.json()
+    body = await request.json()
   } catch (error) {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 })
   }
 
-  const url = new URL(`${getBaseUrl()}/inventory/rooms/calendar`)
-  if (propertyId) {
-    url.searchParams.set('propertyId', propertyId)
+  // Only the fields the dashboard sends are accepted — nothing unvalidated reaches the live calendar.
+  const parsed = parseCalendarUpdateBody(body)
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 })
   }
 
-  const normalizedPayload = Array.isArray(payload)
-    ? payload.map((item) => ({
-        ...item,
-        propertyId: propertyId ? Number(propertyId) : (item as { propertyId?: number }).propertyId,
-        roomId: (item as { roomId?: number }).roomId ?? (defaultRoomId ? Number(defaultRoomId) : undefined),
-      }))
-    : {
-        ...(payload as Record<string, unknown>),
-        propertyId: propertyId ? Number(propertyId) : (payload as { propertyId?: number }).propertyId,
-        roomId: (payload as { roomId?: number }).roomId ?? (defaultRoomId ? Number(defaultRoomId) : undefined),
-      }
+  const built = buildBeds24CalendarPayload(parsed.updates, scope, propertyId)
+  if (!built.ok) return built.response
+  const normalizedPayload = built.payload
+
+  const url = new URL(`${getBaseUrl()}/inventory/rooms/calendar`)
+  url.searchParams.set('propertyId', propertyId)
 
   console.log('[rooms POST] sending to Beds24 URL:', url.toString())
   console.log('[rooms POST] payload:', JSON.stringify(normalizedPayload))

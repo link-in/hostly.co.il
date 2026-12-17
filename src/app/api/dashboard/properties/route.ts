@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
+import { requireDashboardUser } from '@/lib/auth/dashboardAccess'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 
 export const dynamic = 'force-dynamic'
@@ -9,10 +8,34 @@ const DEFAULT_BASE_URL = 'https://api.beds24.com/v2'
 
 const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
 
+/**
+ * The Beds24 token can belong to an account shared by several hosts,
+ * so only the user's own property is ever returned.
+ */
+function keepOwnProperty(data: unknown, propertyId: string): unknown {
+  const isOwn = (property: unknown) =>
+    Boolean(property) && typeof property === 'object' && String((property as { id?: unknown }).id) === propertyId
+
+  if (Array.isArray(data)) return data.filter(isOwn)
+  if (data && typeof data === 'object' && Array.isArray((data as { data?: unknown }).data)) {
+    const list = (data as { data: unknown[] }).data.filter(isOwn)
+    return { ...data, data: list, count: list.length }
+  }
+  return { data: [], count: 0 }
+}
+
 export async function GET() {
-  const session = await getServerSession(authOptions)
+  const access = await requireDashboardUser()
+  if (!access.ok) return access.response
+  const { session, scope } = access
+
+  if (!scope.propertyId) {
+    return NextResponse.json({ error: 'Missing propertyId — complete onboarding to set up your property.' }, { status: 400 })
+  }
+  const propertyId = scope.propertyId
 
   const url = new URL(`${getBaseUrl()}/properties`)
+  url.searchParams.set('id', propertyId)
 
   console.log('🔍 Fetching properties list')
 
@@ -39,7 +62,7 @@ export async function GET() {
     }
 
     const data = await response.json()
-    return NextResponse.json(data)
+    return NextResponse.json(keepOwnProperty(data, propertyId))
   } catch (error) {
     return NextResponse.json(
       {
