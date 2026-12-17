@@ -105,6 +105,41 @@ describe('base price helpers', () => {
       { roomId: 601, calendar: [{ from: '2026-10-12', to: '2027-10-12', price1: 500, numAvail: 1, minStay: 2 }] },
     ])
   })
+
+  // אוקטובר 2026: ה-12 הוא יום שני, לכן חמישי ושישי הם 15-16.
+  it('splits the minimum stay by day of week when no single value is given (default rule)', () => {
+    const payload = buildBasePricePayload({ roomId: '601', price: 500, months: 1 }, { from: '2026-10-12', to: '2026-10-25' })
+    expect(payload[0].calendar).toEqual([
+      { from: '2026-10-12', to: '2026-10-14', price1: 500, numAvail: 1, minStay: 1 },
+      { from: '2026-10-15', to: '2026-10-16', price1: 500, numAvail: 1, minStay: 2 },
+      { from: '2026-10-17', to: '2026-10-21', price1: 500, numAvail: 1, minStay: 1 },
+      { from: '2026-10-22', to: '2026-10-23', price1: 500, numAvail: 1, minStay: 2 },
+      { from: '2026-10-24', to: '2026-10-25', price1: 500, numAvail: 1, minStay: 1 },
+    ])
+  })
+
+  it('uses the property rule when one is given', () => {
+    const payload = buildBasePricePayload(
+      { roomId: '601', price: 500, months: 1, minStayRule: { weekendMinStay: 3, midweekMinStay: 2 } },
+      { from: '2026-10-14', to: '2026-10-16' },
+    )
+    expect(payload[0].calendar.map(({ from, to, minStay }) => ({ from, to, minStay }))).toEqual([
+      { from: '2026-10-14', to: '2026-10-14', minStay: 2 },
+      { from: '2026-10-15', to: '2026-10-16', minStay: 3 },
+    ])
+  })
+
+  it('a twelve-month range starts and ends on the right dates and covers every day once', () => {
+    const range = { from: '2026-10-12', to: '2027-10-12' }
+    const calendar = buildBasePricePayload({ roomId: '601', price: 500, months: 12 }, range)[0].calendar
+    expect(calendar[0].from).toBe(range.from)
+    expect(calendar.at(-1)?.to).toBe(range.to)
+    for (let i = 1; i < calendar.length; i++) {
+      const previousEnd = new Date(`${calendar[i - 1].to}T00:00:00Z`)
+      previousEnd.setUTCDate(previousEnd.getUTCDate() + 1)
+      expect(calendar[i].from).toBe(previousEnd.toISOString().slice(0, 10))
+    }
+  })
 })
 
 describe('toAirbnbListingSummary', () => {
@@ -189,7 +224,7 @@ describe('step input schemas', () => {
 
   it('validates base price bounds', () => {
     expect(basePriceStepInputSchema.safeParse({ price: 0 }).success).toBe(false)
-    expect(basePriceStepInputSchema.parse({ price: 450 })).toEqual({ price: 450, minStay: 1, months: 12 })
+    expect(basePriceStepInputSchema.parse({ price: 450 })).toEqual({ price: 450, months: 12 })
   })
 
   it('accepts an empty or numeric Booking.com hotel ID only', () => {

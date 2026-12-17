@@ -338,6 +338,8 @@ export async function refreshRoomCache(
     url.searchParams.set('includeAvailability', '1')
     url.searchParams.set('includeNumAvail', '1')
     url.searchParams.set('includeOverrides', '1')
+    // Without this Beds24 omits minStay and every night would be cached as a one-night minimum.
+    url.searchParams.set('includeMinStay', '1')
 
     const response = await fetchWithTokenRefresh(
       url.toString(),

@@ -4,11 +4,9 @@
  */
 import { z } from 'zod'
 import { buildDateRanges, normalizeDate } from '@/lib/dashboard/calendarDates'
+import { DEFAULT_MIN_STAY_RULE, defaultMinStayForNight, isWeekendNight, type MinStayRule } from '@/lib/dashboard/minStay'
 
-/** לילות סוף שבוע בישראל: חמישי ושישי (`Date.getDay()`: 4 = חמישי, 5 = שישי). */
-export const WEEKEND_NIGHT_WEEKDAYS: readonly number[] = [4, 5]
-
-export const isWeekendNight = (date: Date): boolean => WEEKEND_NIGHT_WEEKDAYS.includes(date.getDay())
+export { WEEKEND_NIGHT_WEEKDAYS, isWeekendNight } from '@/lib/dashboard/minStay'
 
 export const MAX_NIGHTLY_PRICE = 100_000
 
@@ -80,19 +78,27 @@ export interface BulkCalendarEntry {
   from: string
   to: string
   price1: number
+  minStay: number
 }
 
-/** מאחד לילות רצופים עם אותו מחיר לטווחים, כדי לשלוח ל-Beds24 מעט רשומות. */
-export function buildBulkCalendar(nights: PriceNight[]): BulkCalendarEntry[] {
-  const datesByPrice = new Map<number, Date[]>()
+/**
+ * מאחד לילות רצופים עם אותו מחיר ואותו מינימום לילות לטווחים, כדי לשלוח ל-Beds24 מעט רשומות.
+ * מינימום הלילות של כל לילה נקבע לפי הכלל של הנכס (ברירת מחדל: 2 בחמישי ושישי, 1 בשאר).
+ */
+export function buildBulkCalendar(nights: PriceNight[], rule: MinStayRule = DEFAULT_MIN_STAY_RULE): BulkCalendarEntry[] {
+  const groups = new Map<string, { price: number; minStay: number; dates: Date[] }>()
   for (const night of nights) {
-    datesByPrice.set(night.price, [...(datesByPrice.get(night.price) ?? []), night.date])
+    const minStay = defaultMinStayForNight(night.date, rule)
+    const key = `${night.price}|${minStay}`
+    const group = groups.get(key) ?? { price: night.price, minStay, dates: [] }
+    group.dates.push(night.date)
+    groups.set(key, group)
   }
 
   const entries: BulkCalendarEntry[] = []
-  for (const [price, dates] of datesByPrice) {
+  for (const { price, minStay, dates } of groups.values()) {
     for (const range of buildDateRanges(dates)) {
-      entries.push({ from: range.from, to: range.to, price1: price })
+      entries.push({ from: range.from, to: range.to, price1: price, minStay })
     }
   }
   return entries.sort((a, b) => a.from.localeCompare(b.from))

@@ -41,6 +41,9 @@
 | 10f | `src/lib/dashboard/unsyncedBlocks.test.ts` **(חדש)** | 3 | `formatShortDate`, `getUnsyncedBlockedDates` (ממוין, ייחודי, בלי תאריכי עבר), `dateFromKey` בלי הזזת UTC | עזרי צד-לקוח לבאנר "תאריכים שחסמת עדיין פתוחים" |
 | 10g | `src/lib/bookings/bookingOwnership.test.ts` **(חדש)** | 11 | בעלות על הזמנה: `findBookingLocation` (תשובת `{ data }` או מערך, התעלמות מהזמנות אחרות, נכס או חדר חסרים) ו-`isBookingOwnedBy` (חדר של המשתמש, חדר זר, נכס אחר עם אותו מזהה חדר, משתמש בלי נכס) | פונקציות טהורות. השליפה מ-Beds24 נבדקת ב-`bookings/route.test.ts` |
 | 10h | `src/lib/bookings/bookingSchemas.test.ts` **(חדש)** | 25 | סכמות זוד ליצירה, עדכון וביטול הזמנה: הגוף שלוח הבקרה שולח בכל אחד מהם עובר; שדה לא מוכר, תאריך לא תקין, יציאה לפני הגעה, מספר אורחים לא תקין, סטטוס לא מוכר ומזהה לא מספרי נדחים | הדוגמאות התקינות מועתקות מהגופים ש-`DashboardClient.tsx` שולח |
+| 10i | `src/lib/dashboard/minStay.test.ts` | 17 | כלל מינימום הלילות: פענוח השדה בטופס, ברירת המחדל (2 בחמישי ושישי, 1 בשאר), כלל של נכס, `minStayRuleSchema` (1 עד 365, שלם, בלי שדות נוספים), `parseMinStayRuleResponse` עם נפילה לברירת המחדל | |
+| 10j | `src/lib/dashboard/priceCalendar.test.ts` | 7 | רשומות היומן של טופס המחיר הבודד: פיצול לפי מינימום לילות, ערך מפורש גובר, כלל של נכס | |
+| 10k | `src/lib/pricing/minStayRuleStore.test.ts` **(חדש)** | 7 | קריאת הכלל מ-`property_settings`: הכלל של הנכס, ברירת מחדל לנכס בלי הגדרה, בלי זליגה בין משתמשים, ברירת מחדל כשהטבלה עוד לא קיימת או כש-Supabase נופל | מוק ל-`createServiceRoleClient` |
 
 ## שכבה 2 — אינטגרציה (Integration, Vitest + מוקים)
 
@@ -58,6 +61,8 @@
 | 17b | `src/lib/availability/reconcile.test.ts` **(חדש)** | 8 | `groupManualBlocks`, `listManualBlocks` (רק `is_manual_block` בחלון התאריכים), הודעת WhatsApp לבעל הנכס, `reconcileRoomBlocks`: אין פעולה כשהכול סגור, סגירה מחדש + אימות + התראה כשיש סטייה, דיווח כשל כש-Beds24 דוחה, אין נגיעה כש-Beds24 לא זמין | מוקים ל-`@/lib/availability/sync` ול-`sendWhatsAppToAll`; Supabase דרך `createFakeSupabaseClient` |
 | 17c | `src/app/api/cron/block-sync/route.test.ts` **(חדש)** | 4 | שומר-הרשאה (`CRON_SECRET`), חלון תאריכים מהיום לשנה קדימה, סכימת תוצאות, בידוד חדר שנכשל | מוקים ל-`listManualBlocks` / `reconcileRoomBlocks` |
 | 17d | `src/app/api/dashboard/bookings/route.test.ts` | 36 | התחברות ובעלות על חדר בכל ארבע הפעולות; **בעלות על הזמנה לפי מזהה** בעדכון ובביטול (403 להזמנה בחדר של משתמש אחר, 404 כשההזמנה לא נמצאה, 502 כשהשליפה נכשלת, ובכל המקרים בלי כתיבה ל-Beds24); הנכס נלקח מהחשבון והחדר מההזמנה עצמה; העברת הזמנה לחדר אחר של אותו משתמש; 400 על קלט לא תקין ביצירה, בעדכון ובביטול | מוק ל-`fetchWithTokenRefresh`: הקריאה הראשונה היא שליפת ההזמנה (`lookupResponse`) והשנייה היא הכתיבה |
+| 17e | `src/app/api/dashboard/min-stay-rule/route.test.ts` **(חדש)** | 3 | 401 בלי התחברות; הכלל של הנכס של המשתמש; משתמש דמו מקבל ברירת מחדל בלי קריאה למסד הנתונים | |
+| 17f | `src/lib/availability/cache.minStay.test.ts` **(חדש)** | 2 | `refreshRoomCache` מבקש מ-Beds24 את מינימום הלילות (`includeMinStay`) ושומר אותו במטמון, כך שחמישי ושישי נשארים עם 2 לילות | מוקים ל-`fetchWithTokenRefresh` ול-Supabase |
 
 ## שכבה 3 — E2E מדומה (Playwright)
 
@@ -84,6 +89,7 @@
 | `src/app/api/dashboard/rooms/route.ts` | `src/app/api/dashboard/rooms/route.test.ts` |
 | `src/app/api/dashboard/bookings/route.ts` | `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/bookings/bookingOwnership.ts` | `src/lib/bookings/bookingOwnership.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
+| `src/lib/dashboard/minStay.ts` / `src/lib/pricing/minStayRuleStore.ts` | `src/lib/dashboard/minStay.test.ts` + `src/lib/pricing/minStayRuleStore.test.ts` + `src/app/api/dashboard/min-stay-rule/route.test.ts` |
 | `src/lib/bookings/bookingSchemas.ts` | `src/lib/bookings/bookingSchemas.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/availability/sync.ts` | `src/lib/availability/sync.test.ts` + `src/app/api/dashboard/rooms/route.test.ts` (אימות חסימה ב-POST, סימון `unsynced` ב-GET) |
 | `src/lib/availability/reconcile.ts` / `src/app/api/cron/block-sync/route.ts` | `src/lib/availability/reconcile.test.ts` + `src/app/api/cron/block-sync/route.test.ts` |

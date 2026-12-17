@@ -29,6 +29,7 @@ import {
   type PropertySummary,
 } from './steps/property'
 import { setBasePrice } from './steps/pricing'
+import { getMinStayRule } from '@/lib/pricing/minStayRuleStore'
 import { setBookingWebhook } from './steps/webhook'
 import {
   connectAirbnbListing,
@@ -143,9 +144,10 @@ export async function runPropertyStep(userId: string, input: PropertyStepInput) 
 
 export async function runBasePriceStep(userId: string, input: BasePriceStepInput) {
   const client = await getOnboardingClient(userId)
-  const { roomId } = requirePropertyData(client)
+  const { roomId, propertyId } = requirePropertyData(client)
+  const minStayRule = input.minStay === undefined ? await getMinStayRule(userId, propertyId) : undefined
   return runOnboardingStep(userId, 'basePrice', () =>
-    setBasePrice({ userId, step: 'basePrice' }, { roomId, ...input }),
+    setBasePrice({ userId, step: 'basePrice' }, { roomId, ...input, minStayRule }),
   )
 }
 

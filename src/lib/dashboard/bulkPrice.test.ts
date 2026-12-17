@@ -100,25 +100,51 @@ describe('buildBulkCalendar', () => {
 
   it('merges consecutive nights with the same price into ranges, sorted by date', () => {
     expect(calendar.slice(0, 4)).toEqual([
-      { from: '2026-11-01', to: '2026-11-04', price1: 400 },
-      { from: '2026-11-05', to: '2026-11-06', price1: 650 },
-      { from: '2026-11-07', to: '2026-11-11', price1: 400 },
-      { from: '2026-11-12', to: '2026-11-13', price1: 650 },
+      { from: '2026-11-01', to: '2026-11-04', price1: 400, minStay: 1 },
+      { from: '2026-11-05', to: '2026-11-06', price1: 650, minStay: 2 },
+      { from: '2026-11-07', to: '2026-11-11', price1: 400, minStay: 1 },
+      { from: '2026-11-12', to: '2026-11-13', price1: 650, minStay: 2 },
     ])
   })
 
   it('produces one range per weekend and per midweek stretch', () => {
     expect(calendar).toHaveLength(9)
-    expect(calendar.at(-1)).toEqual({ from: '2026-11-28', to: '2026-11-30', price1: 400 })
+    expect(calendar.at(-1)).toEqual({ from: '2026-11-28', to: '2026-11-30', price1: 400, minStay: 1 })
   })
 
   it('never sets availability, so blocks and bookings are not changed', () => {
     for (const entry of calendar) {
-      expect(Object.keys(entry).sort()).toEqual(['from', 'price1', 'to'])
+      expect(Object.keys(entry).sort()).toEqual(['from', 'minStay', 'price1', 'to'])
     }
   })
 
   it('returns an empty list when there are no nights', () => {
     expect(buildBulkCalendar([])).toEqual([])
+  })
+
+  it('writes the minimum stay by the default rule: 2 on Thursday and Friday, 1 otherwise', () => {
+    for (const entry of calendar) {
+      expect(entry.minStay).toBe(entry.price1 === 650 ? 2 : 1)
+    }
+  })
+
+  it('splits a range of one price when the minimum stay changes within it', () => {
+    const samePrice = buildBulkCalendar(listMonthNights(NOVEMBER, { weekendPrice: 500, midweekPrice: 500 }, BEFORE_MONTH))
+    expect(samePrice.slice(0, 3)).toEqual([
+      { from: '2026-11-01', to: '2026-11-04', price1: 500, minStay: 1 },
+      { from: '2026-11-05', to: '2026-11-06', price1: 500, minStay: 2 },
+      { from: '2026-11-07', to: '2026-11-11', price1: 500, minStay: 1 },
+    ])
+  })
+
+  it('uses the property rule when one is given', () => {
+    const custom = buildBulkCalendar(
+      listMonthNights(NOVEMBER, { weekendPrice: 650, midweekPrice: 400 }, BEFORE_MONTH),
+      { weekendMinStay: 3, midweekMinStay: 2 },
+    )
+    expect(custom.slice(0, 2)).toEqual([
+      { from: '2026-11-01', to: '2026-11-04', price1: 400, minStay: 2 },
+      { from: '2026-11-05', to: '2026-11-06', price1: 650, minStay: 3 },
+    ])
   })
 })

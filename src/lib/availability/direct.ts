@@ -274,6 +274,8 @@ export async function fetchLiveAvailability(
 		calUrl.searchParams.set( 'includePrices', '1' )
 		calUrl.searchParams.set( 'includeNumAvail', '1' )
 		calUrl.searchParams.set( 'includeOverrides', '1' )
+		// בלי הפרמטר הזה Beds24 לא מחזיר מינימום לילות, וכל הימים נשמרים עם לילה אחד.
+		calUrl.searchParams.set( 'includeMinStay', '1' )
 
 		console.log( `[LiveAvail] Fetching calendar: ${ calUrl.toString() }` )
 

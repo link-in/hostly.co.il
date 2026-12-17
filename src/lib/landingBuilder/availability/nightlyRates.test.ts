@@ -46,6 +46,22 @@ describe('quoteStay', () => {
     expect(quoteStay(rates, { checkIn: '2026-11-05', checkOut: '2026-11-06' })).toMatchObject({ meetsMinStay: false, minStay: 2 })
   })
 
+  // The rooms use Beds24's `stayThrough` rule: every night of the stay must meet its own minimum.
+  it('enforces the minimum stay of a later night too, not only the check-in night', () => {
+    const week = indexRates([
+      night('2026-11-04', 500), // Wednesday: 1 night
+      night('2026-11-05', 800, true, 2), // Thursday: 2 nights
+      night('2026-11-06', 800, true, 2), // Friday: 2 nights
+    ])
+    expect(quoteStay(week, { checkIn: '2026-11-04', checkOut: '2026-11-06' })).toMatchObject({ nights: 2, minStay: 2, meetsMinStay: true })
+    expect(quoteStay(week, { checkIn: '2026-11-04', checkOut: '2026-11-05' })).toMatchObject({ nights: 1, minStay: 1, meetsMinStay: true })
+  })
+
+  it('rejects a stay that reaches a stricter night without covering its minimum', () => {
+    const week = indexRates([night('2026-11-03', 500), night('2026-11-04', 500, true, 3), night('2026-11-05', 500)])
+    expect(quoteStay(week, { checkIn: '2026-11-03', checkOut: '2026-11-05' })).toMatchObject({ nights: 2, minStay: 3, meetsMinStay: false })
+  })
+
   it('has no total when a night has no price or there is no data', () => {
     expect(quoteStay(rates, { checkIn: '2026-11-08', checkOut: '2026-11-10' }).total).toBeNull()
     expect(quoteStay(null, { checkIn: '2026-11-05', checkOut: '2026-11-07' })).toMatchObject({ nights: 2, total: null })

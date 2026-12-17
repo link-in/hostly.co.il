@@ -17,7 +17,8 @@ import { toast } from 'sonner'
 import { normalizeDate, toKey, isSameDay, addDays } from '@/lib/dashboard/calendarDates'
 import { buildBookingMap, isBookedOn, buildBookingSegments } from '@/lib/dashboard/bookingSegments'
 import { getUnsyncedBlockedDates, dateFromKey } from '@/lib/dashboard/unsyncedBlocks'
-import { DEFAULT_MIN_STAY_INPUT, MIDWEEK_MIN_STAY, WEEKEND_MIN_STAY, parseMinStayInput } from '@/lib/dashboard/minStay'
+import { DEFAULT_MIN_STAY_INPUT, parseMinStayInput } from '@/lib/dashboard/minStay'
+import { useMinStayRule } from '@/lib/dashboard/useMinStayRule'
 import { buildPriceCalendar } from '@/lib/dashboard/priceCalendar'
 import UnsyncedBlocksBanner from './UnsyncedBlocksBanner'
 import {
@@ -78,6 +79,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
   const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({})
   const [priceInput, setPriceInput] = useState('')
   const [minStayInput, setMinStayInput] = useState(DEFAULT_MIN_STAY_INPUT)
+  const minStayRule = useMinStayRule()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -279,7 +281,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
     const payload = [
       {
         ...(resolvedRoomId ? { roomId: Number(resolvedRoomId) } : {}),
-        calendar: buildPriceCalendar(selectedDates, Number(priceInput), minStay.value),
+        calendar: buildPriceCalendar(selectedDates, Number(priceInput), minStay.value, minStayRule),
       },
     ]
 
@@ -913,7 +915,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
                   data-testid="calendar-min-stay-input"
                 />
                 <div id="min-stay-hint" className="form-text" style={{ fontSize: 11 }}>
-                  ריק: {WEEKEND_MIN_STAY} לילות בחמישי ושישי, {MIDWEEK_MIN_STAY} בשאר הימים
+                  ריק: {minStayRule.weekendMinStay} לילות בחמישי ושישי, {minStayRule.midweekMinStay} בשאר הימים
                 </div>
               </div>
             </div>
@@ -1000,6 +1002,7 @@ const CalendarPricing = ({ reservations, prices, onPricesUpdated, onApproveReque
             </div>
             <BulkMonthPriceForm
               month={currentMonth}
+              minStayRule={minStayRule}
               roomId={selectedRoomId || prices.find((entry) => entry.roomId)?.roomId || undefined}
               disabled={disabled || saving}
               onApplied={async (nights) => {
