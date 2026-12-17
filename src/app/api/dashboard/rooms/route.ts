@@ -6,6 +6,8 @@ import { overlayAvailabilityCache, writeCacheAvailability, type PriceEntry } fro
 import { detectAndMarkCreditError, isBeds24CreditError } from '@/lib/beds24/creditGuard'
 import { describeBeds24Failure, hasBeds24Failure } from '@/lib/beds24/responseFailure'
 import { resolveBeds24Tokens } from '@/lib/onboarding/tokens'
+import { effectiveNumAvail, isClosedDay, parseBeds24Calendar } from '@/lib/beds24/calendar'
+import { buildHorizonRange, expandIsoDateRange } from '@/lib/dates/isoDate'
 import { bookableInBeds24, extractAvailabilityMap, findUnappliedBlocks, formatShortDate, markUnsyncedBlocks } from '@/lib/availability/sync'
 
 export const dynamic = 'force-dynamic'
@@ -34,34 +36,6 @@ const normalizeBooleanParam = (value: string | undefined) => {
   return value
 }
 
-const buildDefaultRange = () => {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  const end = new Date(start)
-  end.setFullYear(end.getFullYear() + 1) // 12 months ahead — covers all visible calendar cells
-  const toDateString = (value: Date) => value.toISOString().slice(0, 10)
-  return {
-    startDate: toDateString(start),
-    endDate: toDateString(end),
-  }
-}
-
-const getString = (value: unknown, keys: string[]) => {
-  if (!value || typeof value !== 'object') {
-    return undefined
-  }
-  for (const key of keys) {
-    const candidate = (value as Record<string, unknown>)[key]
-    if (typeof candidate === 'string') {
-      return candidate
-    }
-    if (typeof candidate === 'number') {
-      return String(candidate)
-    }
-  }
-  return undefined
-}
-
 const getNumber = (value: unknown, keys: string[]) => {
   if (!value || typeof value !== 'object') {
     return undefined
@@ -78,57 +52,6 @@ const getNumber = (value: unknown, keys: string[]) => {
       }
     }
   }
-  return undefined
-}
-
-const normalizeDate = (value: Date) => {
-  const normalized = new Date(value)
-  normalized.setHours(0, 0, 0, 0)
-  return normalized
-}
-
-const formatLocalDate = (value: Date) => {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const addDays = (value: Date, days: number) => {
-  const next = new Date(value)
-  next.setDate(next.getDate() + days)
-  return next
-}
-
-const extractRowPrice = (row: unknown) => {
-  const direct = getNumber(row, ['price', 'price1', 'rate', 'amount', 'basePrice'])
-  if (direct !== undefined) {
-    return direct
-  }
-
-  if (!row || typeof row !== 'object') {
-    return undefined
-  }
-
-  const prices = (row as Record<string, unknown>).prices
-  const priceKeys = ['price', 'price1', 'rate', 'amount', 'basePrice']
-
-  if (prices && typeof prices === 'object') {
-    const fromObject = getNumber(prices, priceKeys)
-    if (fromObject !== undefined) {
-      return fromObject
-    }
-  }
-
-  if (Array.isArray(prices)) {
-    for (const entry of prices) {
-      const fromEntry = getNumber(entry, priceKeys)
-      if (fromEntry !== undefined) {
-        return fromEntry
-      }
-    }
-  }
-
   return undefined
 }
 
@@ -149,7 +72,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Missing propertyId — complete onboarding to set up your property.' }, { status: 400 })
   }
 
-  const { startDate, endDate } = buildDefaultRange()
+  // 12 months ahead — covers all visible calendar cells
+  const { startDate, endDate } = buildHorizonRange(12)
   const queryStartDate = process.env.BEDS24_INVENTORY_START_DATE ?? startDate
   const queryEndDate = process.env.BEDS24_INVENTORY_END_DATE ?? endDate
 
@@ -285,107 +209,12 @@ export async function GET(request: Request) {
       console.log('[rooms GET] base price from room settings:', basePrice)
     }
 
-    const rooms = Array.isArray(data?.data) ? data.data : []
-  const calendarOnly = !rooms.length && data?.calendar ? [{ calendar: data.calendar }] : []
-  const sourceRooms = rooms.length ? rooms : calendarOnly
-  let prices: PriceEntry[] = sourceRooms.flatMap((room: unknown): PriceEntry[] => {
-    const roomId = getString(room, ['roomId', 'id'])
-    const rawCalendars = (room as Record<string, unknown>)?.calendar
-    const calendars = Array.isArray(rawCalendars)
-      ? (rawCalendars as unknown[])
-      : (room && typeof room === 'object' && ('date' in room || 'day' in room || 'from' in room || 'startDate' in room || 'rows' in room))
-      ? [room]
-      : []
-
-    return calendars.flatMap((calendar: unknown) => {
-      const calendarId = getString(calendar, ['calendarId', 'id', 'roomId'])
-      const rows = Array.isArray((calendar as Record<string, unknown>)?.rows)
-        ? ((calendar as Record<string, unknown>).rows as unknown[])
-        : []
-
-      // Case 1: calendar item contains a rows[] array
-      if (rows.length) {
-        return rows.flatMap((row: unknown) => {
-          const date = getString(row, ['date', 'day', 'startDate'])
-          const price = extractRowPrice(row)
-          const numAvail = getNumber(row, ['numAvail', 'avail', 'available', 'availability', 'units'])
-          const override = getString(row, ['override'])
-          const isBlackout = String(override ?? '').toLowerCase() === 'blackout'
-          const isBlocked = isBlackout || (numAvail !== undefined && numAvail <= 0)
-          const effectiveNumAvail = isBlocked ? 0 : (numAvail !== undefined ? numAvail : 1)
-
-          // Skip entries with no date. Allow blocked entries (numAvail<=0 or blackout) even without a price.
-          if (!date || (price === undefined && !isBlocked)) {
-            return []
-          }
-
-          return [
-            {
-              date,
-              price: price ?? 0,
-              roomId: roomId ?? calendarId ?? null,
-              numAvail: effectiveNumAvail,
-            },
-          ]
-        })
-      }
-
-      // Case 2: calendar item is itself a single-day entry (date field directly on the object)
-      const directDate = getString(calendar, ['date', 'day'])
-      if (directDate) {
-        const price = extractRowPrice(calendar)
-        const numAvail = getNumber(calendar, ['numAvail', 'avail', 'available', 'availability', 'units'])
-        const override = getString(calendar, ['override'])
-        const isBlackout = String(override ?? '').toLowerCase() === 'blackout'
-        const isBlocked = isBlackout || (numAvail !== undefined && numAvail <= 0)
-        const effectiveNumAvail = isBlocked ? 0 : (numAvail !== undefined ? numAvail : 1)
-        if (price === undefined && !isBlocked) return []
-        return [
-          {
-            date: directDate,
-            price: price ?? 0,
-            roomId: roomId ?? calendarId ?? null,
-            numAvail: effectiveNumAvail,
-          },
-        ]
-      }
-
-      // Case 3: calendar item is a date range (from / to)
-      const from = getString(calendar, ['from', 'startDate'])
-      const to = getString(calendar, ['to', 'endDate'])
-      const price = extractRowPrice(calendar)
-      const numAvail = getNumber(calendar, ['numAvail', 'avail', 'available', 'availability', 'units'])
-      const override = getString(calendar, ['override'])
-      const isBlackout = String(override ?? '').toLowerCase() === 'blackout'
-      const isBlockedRange = isBlackout || (numAvail !== undefined && numAvail <= 0)
-      const effectiveNumAvail = isBlockedRange ? 0 : (numAvail !== undefined ? numAvail : 1)
-
-      if (!from || !to || (price === undefined && !isBlockedRange)) {
-        return []
-      }
-
-      const start = normalizeDate(new Date(from))
-      const end = normalizeDate(new Date(to))
-
-      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-        return []
-      }
-
-      const entries: { date: string; price: number; roomId: string | null; numAvail: number }[] = []
-      let cursor = start
-      while (cursor <= end) {
-        entries.push({
-          date: formatLocalDate(cursor),
-          price: price ?? 0,
-          roomId: roomId ?? calendarId ?? null,
-          numAvail: effectiveNumAvail,
-        })
-        cursor = addDays(cursor, 1)
-      }
-
-      return entries
-    })
-  })
+    // Blocked days stay even without a price, so the calendar can show them closed.
+    let prices: PriceEntry[] = parseBeds24Calendar(data).flatMap((day): PriceEntry[] =>
+      day.price === undefined && !isClosedDay(day)
+        ? []
+        : [{ date: day.date, price: day.price ?? 0, roomId: day.roomId, numAvail: effectiveNumAvail(day) }],
+    )
 
     // Merge Beds24 /inventory/rooms/availability ground-truth availability
     if (Object.keys(availMap).length > 0) {
@@ -411,21 +240,12 @@ export async function GET(request: Request) {
 
     // If no calendar overrides exist but we have a base price, fill the date range with it
     if (!prices.length && basePrice !== undefined && roomId) {
-      const start = normalizeDate(new Date(queryStartDate))
-      const end = normalizeDate(new Date(queryEndDate))
-      const filled: typeof prices = []
-      let cursor = start
-      while (cursor <= end) {
-        const dStr = formatLocalDate(cursor)
-        const isAvail = availMap[dStr] !== false
-        filled.push({
-          date: dStr,
-          price: basePrice,
-          roomId,
-          numAvail: isAvail ? 1 : 0,
-        })
-        cursor = addDays(cursor, 1)
-      }
+      const filled: typeof prices = expandIsoDateRange(queryStartDate, queryEndDate).map((date) => ({
+        date,
+        price: basePrice,
+        roomId,
+        numAvail: availMap[date] !== false ? 1 : 0,
+      }))
       const overlaidFilled = markUnsyncedBlocks(
         await overlayAvailabilityCache(filled, session?.user?.id, roomId),
         bookableInBeds24(filled, availMap),

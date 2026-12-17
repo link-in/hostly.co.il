@@ -10,7 +10,9 @@
 
 import { createServiceRoleClient } from '@/lib/supabase/server'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import { isCancelledBookingStatus } from '@/lib/bookings/normalizer'
+import { effectiveNumAvail, parseBeds24Calendar, priceForGuests, type PricesByGuest } from '@/lib/beds24/calendar'
+import { fetchBookedNights } from '@/lib/beds24/bookedNights'
+import { buildHorizonRange } from '@/lib/dates/isoDate'
 import crypto from 'crypto'
 
 const BEDS24_BASE_URL = process.env.BEDS24_API_BASE_URL ?? 'https://api.beds24.com/v2'
@@ -27,14 +29,7 @@ export interface AvailabilityRow {
 }
 
 /** Raw per-guest-count prices as stored in the DB (price1…price6). */
-export interface PricesByGuest {
-  1?: number
-  2?: number
-  3?: number
-  4?: number
-  5?: number
-  6?: number
-}
+export type { PricesByGuest }
 
 export interface CachedAvailability {
   roomId: string
@@ -50,92 +45,6 @@ export interface CachedAvailability {
 /** How far ahead availability is cached (and bookable on published sites). */
 export const CACHE_HORIZON_MONTHS = 12
 
-function buildDateRange(months = CACHE_HORIZON_MONTHS): { startDate: string; endDate: string } {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  const end = new Date(start)
-  end.setMonth(end.getMonth() + months)
-  const fmt = (d: Date) => d.toISOString().slice(0, 10)
-  return { startDate: fmt(start), endDate: fmt(end) }
-}
-
-function getString(value: unknown, keys: string[]): string | undefined {
-  if (!value || typeof value !== 'object') return undefined
-  for (const key of keys) {
-    const candidate = (value as Record<string, unknown>)[key]
-    if (typeof candidate === 'string') return candidate
-    if (typeof candidate === 'number') return String(candidate)
-  }
-  return undefined
-}
-
-function getNumber(value: unknown, keys: string[]): number | undefined {
-  if (!value || typeof value !== 'object') return undefined
-  for (const key of keys) {
-    const candidate = (value as Record<string, unknown>)[key]
-    if (typeof candidate === 'number') return candidate
-    if (typeof candidate === 'string') {
-      const parsed = parseFloat(candidate)
-      if (!isNaN(parsed)) return parsed
-    }
-  }
-  return undefined
-}
-
-function extractPrice(row: unknown): number | undefined {
-  const direct = getNumber(row, ['price', 'price1', 'rate', 'amount', 'basePrice'])
-  if (direct !== undefined) return direct
-  if (!row || typeof row !== 'object') return undefined
-  const prices = (row as Record<string, unknown>).prices
-  if (prices && typeof prices === 'object' && !Array.isArray(prices)) {
-    const fromObj = getNumber(prices, ['price', 'price1', 'rate', 'amount', 'basePrice'])
-    if (fromObj !== undefined) return fromObj
-  }
-  if (Array.isArray(prices)) {
-    for (const entry of prices) {
-      const fromEntry = getNumber(entry, ['price', 'price1', 'rate', 'amount', 'basePrice'])
-      if (fromEntry !== undefined) return fromEntry
-    }
-  }
-  return undefined
-}
-
-function normalizeDate(d: Date): Date {
-  const n = new Date(d)
-  n.setHours(0, 0, 0, 0)
-  return n
-}
-
-function addDays(d: Date, days: number): Date {
-  const n = new Date(d)
-  n.setDate(n.getDate() + days)
-  return n
-}
-
-function fmtDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-/** Extract the prices map {1: price1, 2: price2, ...} from a Beds24 row. */
-function extractPrices( row: unknown ): PricesByGuest {
-  if ( ! row || typeof row !== 'object' ) return {}
-  const r = row as Record<string, unknown>
-  const out: PricesByGuest = {}
-  for ( const n of [ 1, 2, 3, 4, 5, 6 ] as const ) {
-    const v = getNumber( r, [ `price${ n }` ] )
-    if ( v !== undefined ) out[ n ] = v
-  }
-  // If only a generic "price" key is present, treat it as price1.
-  if ( Object.keys( out ).length === 0 ) {
-    const fallback = extractPrice( row )
-    if ( fallback !== undefined ) out[ 1 ] = fallback
-  }
-  return out
-}
-
 interface FlatRow {
   date: string
   price: number      // price1 (base)
@@ -144,158 +53,13 @@ interface FlatRow {
   minStay: number
 }
 
-// ---------------------------------------------------------------------------
-// Bookings helper — fetches confirmed bookings and returns blocked date sets
-// ---------------------------------------------------------------------------
-
-/**
- * Fetch confirmed bookings from Beds24 for the given room + date range and
- * return a Set of YYYY-MM-DD strings that are blocked (firstNight..lastNight
- * inclusive, since the last night is still an occupied night).
- */
-async function fetchBlockedDates(
-  propertyId: string,
-  roomId: string,
-  startDate: string,
-  endDate: string,
-  accessToken: string,
-  refreshToken: string,
-  userId: string,
-): Promise<Set<string>> {
-  const blocked = new Set<string>()
-
-  try {
-    const url = new URL(`${BEDS24_BASE_URL}/bookings`)
-    url.searchParams.set('propertyId', propertyId)
-    url.searchParams.set('roomId', roomId)
-    // Use arrivalFrom/To + departureFrom/To to capture all bookings that
-    // overlap the window, not only those that arrive inside it.
-    url.searchParams.set('arrivalFrom', startDate)
-    url.searchParams.set('departureFrom', startDate)
-    url.searchParams.set('arrivalTo', endDate)
-    url.searchParams.set('departureTo', endDate)
-
-    const response = await fetchWithTokenRefresh(
-      url.toString(),
-      { headers: { 'content-type': 'application/json' } },
-      { accessToken, refreshToken },
-      userId,
-    )
-
-    if ( ! response.ok ) {
-      console.warn( `[AvailabilityCache] /bookings returned ${ response.status } — skipping booking overlay` )
-      return blocked
-    }
-
-    const data = await response.json() as { data?: unknown[] } | unknown[]
-    const bookings: unknown[] = Array.isArray( data )
-      ? data
-      : Array.isArray( (data as { data?: unknown[] }).data )
-        ? (data as { data: unknown[] }).data
-        : []
-
-    for ( const booking of bookings ) {
-      const b = booking as Record<string, unknown>
-
-      // Skip cancelled bookings — their dates must be freed for new reservations.
-      // Beds24 returns cancelled bookings in the /bookings response by default.
-      const bookingStatus = getString( b, [ 'status' ] ) ?? ''
-      if ( isCancelledBookingStatus( bookingStatus ) ) continue
-
-      // Beds24 v2 uses firstNight / lastNight; fall back to arrival/departure
-      const firstNight = getString( b, [ 'firstNight', 'arrival', 'checkIn', 'startDate' ] )
-      const lastNight  = getString( b, [ 'lastNight',  'departure', 'checkOut', 'endDate' ] )
-
-      if ( ! firstNight || ! lastNight ) continue
-
-      const start = normalizeDate( new Date( firstNight ) )
-      const end   = normalizeDate( new Date( lastNight ) )
-
-      if ( isNaN( start.getTime() ) || isNaN( end.getTime() ) ) continue
-
-      // Mark every night from firstNight up to (but NOT including) the
-      // departure day — the departure day itself is free for new arrivals.
-      let cursor = start
-      while ( cursor < end ) {
-        blocked.add( fmtDate( cursor ) )
-        cursor = addDays( cursor, 1 )
-      }
-    }
-
-    console.log( `[AvailabilityCache] ${ blocked.size } nights blocked by bookings for room ${ roomId }` )
-  } catch ( err ) {
-    console.warn( '[AvailabilityCache] fetchBlockedDates error (non-fatal):', err )
-  }
-
-  return blocked
-}
-
-function flattenCalendarData(data: unknown): FlatRow[] {
-  const rooms = Array.isArray((data as Record<string, unknown>)?.data)
-    ? ((data as Record<string, unknown>).data as unknown[])
-    : []
-
-  const calendarOnly =
-    !rooms.length && (data as Record<string, unknown>)?.calendar
-      ? [{ calendar: (data as Record<string, unknown>).calendar }]
-      : []
-
-  const sourceRooms = rooms.length ? rooms : calendarOnly
-
-  return sourceRooms.flatMap((room: unknown) => {
-    const rawCalendars = (room as Record<string, unknown>)?.calendar
-    const calendars = Array.isArray(rawCalendars)
-      ? (rawCalendars as unknown[])
-      : (room && typeof room === 'object' && ('date' in room || 'day' in room || 'from' in room || 'startDate' in room || 'rows' in room))
-      ? [room]
-      : []
-
-    return calendars.flatMap((calendar: unknown) => {
-      const rows = Array.isArray((calendar as Record<string, unknown>)?.rows)
-        ? ((calendar as Record<string, unknown>).rows as unknown[])
-        : []
-
-      if (rows.length) {
-        return rows.flatMap((row: unknown): FlatRow[] => {
-          const date     = getString(row, ['date', 'day', 'startDate'])
-          const price    = extractPrice(row)
-          const prices   = extractPrices(row)
-          const override = getString(row, ['override'])
-          const isBlackout = String(override ?? '').toLowerCase() === 'blackout'
-          const rawAvail = getNumber(row, ['numAvail', 'avail', 'available', 'availability', 'units'])
-          const numAvail = isBlackout || (rawAvail !== undefined && rawAvail <= 0) ? 0 : (rawAvail ?? 1)
-          const minStay  = getNumber(row, ['minStay', 'minimumStay', 'min_stay']) ?? 1
-          if (!date || price === undefined) return []
-          return [{ date, price, prices, numAvail, minStay }]
-        })
-      }
-
-      // Range-style or single-day calendar entry (e.g. Beds24 { from, to, price1, price2, … } or { date, price1, … })
-      const from     = getString(calendar, ['from', 'startDate', 'date', 'day'])
-      const to       = getString(calendar, ['to', 'endDate', 'date', 'day'])
-      const price    = extractPrice(calendar)
-      const prices   = extractPrices(calendar)
-      const override = getString(calendar, ['override'])
-      const isBlackout = String(override ?? '').toLowerCase() === 'blackout'
-      const rawAvail = getNumber(calendar, ['numAvail', 'avail', 'available', 'availability', 'units'])
-      const numAvail = isBlackout || (rawAvail !== undefined && rawAvail <= 0) ? 0 : (rawAvail ?? 1)
-      const minStay  = getNumber(calendar, ['minStay', 'minimumStay', 'min_stay']) ?? 1
-
-      if (!from || !to || price === undefined) return []
-
-      const start = normalizeDate(new Date(from))
-      const end   = normalizeDate(new Date(to))
-      if (isNaN(start.getTime()) || isNaN(end.getTime())) return []
-
-      const entries: FlatRow[] = []
-      let cursor = start
-      while (cursor <= end) {
-        entries.push({ date: fmtDate(cursor), price, prices, numAvail, minStay })
-        cursor = addDays(cursor, 1)
-      }
-      return entries
-    })
-  })
+/** Cache rows from a Beds24 calendar response. A day without a price is not cached. */
+function cacheRowsFromCalendar(data: unknown): FlatRow[] {
+  return parseBeds24Calendar(data).flatMap((day): FlatRow[] =>
+    day.price === undefined
+      ? []
+      : [{ date: day.date, price: day.price, prices: day.prices, numAvail: effectiveNumAvail(day), minStay: day.minStay ?? 1 }],
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -327,7 +91,7 @@ export async function refreshRoomCache(
   refreshToken: string,
 ): Promise<{ upserted: number; error?: string }> {
   try {
-    const { startDate, endDate } = buildDateRange()
+    const { startDate, endDate } = buildHorizonRange(CACHE_HORIZON_MONTHS)
 
     const url = new URL(`${BEDS24_BASE_URL}/inventory/rooms/calendar`)
     url.searchParams.set('propertyId', propertyId)
@@ -355,7 +119,7 @@ export async function refreshRoomCache(
     }
 
     const data = await response.json()
-    const rows = flattenCalendarData(data)
+    const rows = cacheRowsFromCalendar(data)
 
     if (!rows.length) {
       console.warn(`[AvailabilityCache] No rows returned for room ${roomId}`)
@@ -366,15 +130,16 @@ export async function refreshRoomCache(
     // The calendar endpoint may return numAvail = 1 even for booked dates when
     // "Auto Reduce Availability" is not enabled in Beds24.  Fetching the
     // actual bookings and zeroing those nights guarantees accuracy.
-    const blockedDates = await fetchBlockedDates(
+    const blockedDates = await fetchBookedNights({
+      baseUrl: BEDS24_BASE_URL,
       propertyId,
       roomId,
       startDate,
       endDate,
-      accessToken,
-      refreshToken,
+      tokens: { accessToken, refreshToken },
       userId,
-    )
+      logTag: '[AvailabilityCache]',
+    })
 
     const supabase = createServiceRoleClient()
     const now = new Date().toISOString()
@@ -469,20 +234,6 @@ export async function refreshRoomCache(
  * Read cached availability for a room from Supabase.
  * Scoped by user_id to prevent cross-tenant data leakage.
  */
-/**
- * Pick the best price for the requested guest count from the stored prices map.
- * Falls back to price1 → the generic price column if nothing else matches.
- */
-function resolvePriceForGuests( prices: PricesByGuest | null, fallback: number, numGuest: number ): number {
-  if ( ! prices ) return fallback
-  // Try exact match, then walk down to 1
-  for ( let n = Math.min( numGuest, 6 ) as 1|2|3|4|5|6; n >= 1; n-- ) {
-    const v = prices[ n ]
-    if ( v !== undefined ) return v
-  }
-  return fallback
-}
-
 export async function getAvailability(
   userId: string,
   roomId: string,
@@ -519,7 +270,7 @@ export async function getAvailability(
     cachedAt,
     availability: data.map((row) => ({
       date: row.date,
-      price: resolvePriceForGuests( row.prices as PricesByGuest | null, row.price, numGuest ),
+      price: priceForGuests( { price: row.price, prices: ( row.prices as PricesByGuest | null ) ?? {} }, numGuest ) ?? row.price,
       available: row.num_avail > 0,
       minStay: row.min_stay ?? 1,
     })),

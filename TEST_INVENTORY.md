@@ -44,6 +44,9 @@
 | 10i | `src/lib/dashboard/minStay.test.ts` | 17 | כלל מינימום הלילות: פענוח השדה בטופס, ברירת המחדל (2 בחמישי ושישי, 1 בשאר), כלל של נכס, `minStayRuleSchema` (1 עד 365, שלם, בלי שדות נוספים), `parseMinStayRuleResponse` עם נפילה לברירת המחדל | |
 | 10j | `src/lib/dashboard/priceCalendar.test.ts` | 7 | רשומות היומן של טופס המחיר הבודד: פיצול לפי מינימום לילות, ערך מפורש גובר, כלל של נכס | |
 | 10k | `src/lib/pricing/minStayRuleStore.test.ts` **(חדש)** | 7 | קריאת הכלל מ-`property_settings`: הכלל של הנכס, ברירת מחדל לנכס בלי הגדרה, בלי זליגה בין משתמשים, ברירת מחדל כשהטבלה עוד לא קיימת או כש-Supabase נופל | מוק ל-`createServiceRoleClient` |
+| 10l | `src/lib/dates/isoDate.test.ts` **(חדש)** | 13 | תאריכי יומן מקומיים: המרה הלוך וחזור בלי הזזת יום, דחיית תאריך לא קיים, טווח כולל (מעבר שנה, שנה מעוברת), לילות שהייה בלי יום העזיבה, טווח מהיום ל-N חודשים | |
+| 10m | `src/lib/beds24/calendar.test.ts` **(חדש)** | 17 | המפענח היחיד ליומן של Beds24: טווחים, שורה לכל יום, יום בודד, תשובה בלי עטיפת חדר ומערך חשוף; מחיר מקונן; ימים בלי מחיר או זמינות נשמרים עם שדות חסרים; בלי הזזת תאריך; קלט לא תקין; `isClosedDay`, `effectiveNumAvail`, `hasAvailabilityInfo`, `priceForGuests` | |
+| 10n | `src/lib/beds24/bookedNights.test.ts` **(חדש)** | 6 | הלילות התפוסים מהזמנות: עד יום העזיבה ולא כולל, דילוג על מבוטלות (טקסט או 0), קלט חלקי; הבקשה ל-Beds24 מכסה כל הזמנה שחופפת לחלון; כשל מחזיר קבוצה ריקה | מוק ל-`fetchWithTokenRefresh` |
 
 ## שכבה 2 — אינטגרציה (Integration, Vitest + מוקים)
 
@@ -90,6 +93,7 @@
 | `src/app/api/dashboard/bookings/route.ts` | `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/bookings/bookingOwnership.ts` | `src/lib/bookings/bookingOwnership.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/dashboard/minStay.ts` / `src/lib/pricing/minStayRuleStore.ts` | `src/lib/dashboard/minStay.test.ts` + `src/lib/pricing/minStayRuleStore.test.ts` + `src/app/api/dashboard/min-stay-rule/route.test.ts` |
+| `src/lib/beds24/calendar.ts` / `src/lib/beds24/bookedNights.ts` / `src/lib/dates/isoDate.ts` | בדיקות היחידה שלהם + כל בדיקות המטמון, היומן ונתיב החדרים, שעוברות בלי שינוי |
 | `src/lib/bookings/bookingSchemas.ts` | `src/lib/bookings/bookingSchemas.test.ts` + `src/app/api/dashboard/bookings/route.test.ts` |
 | `src/lib/availability/sync.ts` | `src/lib/availability/sync.test.ts` + `src/app/api/dashboard/rooms/route.test.ts` (אימות חסימה ב-POST, סימון `unsynced` ב-GET) |
 | `src/lib/availability/reconcile.ts` / `src/app/api/cron/block-sync/route.ts` | `src/lib/availability/reconcile.test.ts` + `src/app/api/cron/block-sync/route.test.ts` |
