@@ -10,6 +10,7 @@ import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { BEDS24_BASE_URL } from '@/lib/onboarding/constants'
 import { expandDateRangeLocal } from '@/lib/availability/blocking'
 import { hasBeds24Failure } from '@/lib/beds24/responseFailure'
+import { hasAvailabilityInfo, isClosedDay, parseBeds24Calendar } from '@/lib/beds24/calendar'
 export { formatShortDate } from '@/lib/dashboard/unsyncedBlocks'
 
 /** date (YYYY-MM-DD) → true when Beds24 says the date can be booked. */
@@ -79,29 +80,11 @@ export function extractAvailabilityMap(data: unknown, targetRoomId?: string): Av
  */
 export function extractCalendarAvailabilityMap(data: unknown, targetRoomId?: string): AvailabilityMap {
   const map: AvailabilityMap = {}
-
-  for (const item of listItems(data)) {
-    if (!belongsToRoom(item, targetRoomId)) continue
-    const entries = Array.isArray(item.calendar) ? item.calendar : [item]
-
-    for (const raw of entries) {
-      const entry = asRecord(raw)
-      if (!entry) continue
-      const from = typeof entry.from === 'string' ? entry.from : typeof entry.date === 'string' ? entry.date : undefined
-      const to = typeof entry.to === 'string' ? entry.to : from
-      if (!from || !to) continue
-
-      const hasNumAvail = typeof entry.numAvail === 'number'
-      const hasOverride = entry.override !== undefined && entry.override !== null && entry.override !== ''
-      if (!hasNumAvail && !hasOverride) continue
-
-      const available = !isBlackout(entry.override) && (!hasNumAvail || (entry.numAvail as number) > 0)
-      for (const date of expandDateRangeLocal(from, to)) {
-        map[date] = available
-      }
-    }
+  for (const day of parseBeds24Calendar(data)) {
+    if (targetRoomId && day.roomId && day.roomId !== String(targetRoomId)) continue
+    if (!hasAvailabilityInfo(day)) continue
+    map[day.date] = !isClosedDay(day)
   }
-
   return map
 }
 

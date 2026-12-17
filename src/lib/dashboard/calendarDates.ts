@@ -3,6 +3,7 @@
  * and its tests. Extracted so this logic can be unit tested without
  * mounting the React component.
  */
+import { toIsoDate } from '@/lib/dates/isoDate'
 
 /** Zero out the time portion of a Date, returning a new Date instance. */
 export const normalizeDate = (value: Date): Date => {
@@ -12,12 +13,7 @@ export const normalizeDate = (value: Date): Date => {
 }
 
 /** Format a Date as a local `YYYY-MM-DD` key (no UTC conversion). */
-export const toKey = (value: Date): string => {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
+export const toKey = (value: Date): string => toIsoDate(value)
 
 export const isSameDay = (a: Date, b: Date): boolean => a.getTime() === b.getTime()
 

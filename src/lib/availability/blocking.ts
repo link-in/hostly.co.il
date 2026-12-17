@@ -8,6 +8,7 @@
  * tested without spinning up the Next.js route handler.
  */
 import { createServiceRoleClient } from '@/lib/supabase/server'
+import { expandIsoDateRange } from '@/lib/dates/isoDate'
 
 export interface PriceEntry {
   date: string
@@ -106,20 +107,7 @@ export async function overlayAvailabilityCache(
  * to "2026-07-11" once converted through `toISOString()`.
  */
 export function expandDateRangeLocal(from: string, to: string): string[] {
-  const [fy, fm, fd] = from.split('-').map(Number)
-  const [ty, tm, td] = to.split('-').map(Number)
-  const cursor = new Date(fy, fm - 1, fd)
-  const endDate = new Date(ty, tm - 1, td)
-
-  const dates: string[] = []
-  while (cursor <= endDate) {
-    const y = cursor.getFullYear()
-    const m = String(cursor.getMonth() + 1).padStart(2, '0')
-    const d = String(cursor.getDate()).padStart(2, '0')
-    dates.push(`${y}-${m}-${d}`)
-    cursor.setDate(cursor.getDate() + 1)
-  }
-  return dates
+  return expandIsoDateRange(from, to)
 }
 
 /**
