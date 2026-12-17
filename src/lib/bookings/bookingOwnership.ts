@@ -5,7 +5,7 @@
  */
 import { NextResponse } from 'next/server'
 import type { DashboardScope } from '@/lib/auth/dashboardAccess'
-import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
+import { callBeds24 } from '@/lib/beds24/client'
 
 export interface BookingLocation {
   id: string
@@ -16,7 +16,6 @@ export interface BookingLocation {
 export type OwnedBookingResult = { ok: true; booking: BookingLocation } | { ok: false; response: NextResponse }
 
 export interface LoadOwnedBookingOptions {
-  baseUrl: string
   scope: DashboardScope
   bookingId: string
   userTokens?: { accessToken: string; refreshToken: string }
@@ -66,24 +65,17 @@ export function isBookingOwnedBy(scope: DashboardScope, booking: BookingLocation
  * הזמנה שלא נמצאה מחזירה 404, הזמנה של אחר מחזירה 403, ותקלה מול Beds24 מחזירה 502.
  */
 export async function loadOwnedBooking(options: LoadOwnedBookingOptions): Promise<OwnedBookingResult> {
-  const { baseUrl, scope, bookingId, userTokens, userId } = options
-  const url = new URL(`${baseUrl}/bookings`)
-  url.searchParams.set('id', bookingId)
-  // בלי סינון מפורש Beds24 לא מחזיר בקשות ובירורים, ובדיוק אותם המסך מאשר ודוחה.
-  for (const status of BOOKING_LOOKUP_STATUSES) url.searchParams.append('status', status)
-
-  let json: unknown
-  try {
-    const response = await fetchWithTokenRefresh(url.toString(), {}, userTokens, userId)
-    if (!response.ok) {
-      console.error(`❌ Booking ownership lookup failed: HTTP ${response.status}`, { bookingId })
-      return { ok: false, response: NextResponse.json({ error: LOOKUP_FAILED_MESSAGE }, { status: 502 }) }
-    }
-    json = await response.json()
-  } catch (error) {
-    console.error('❌ Booking ownership lookup threw:', error instanceof Error ? error.message : String(error))
+  const { scope, bookingId, userTokens, userId } = options
+  const result = await callBeds24(
+    { userId, tokens: userTokens, source: 'bookings.ownership' },
+    // בלי סינון מפורש Beds24 לא מחזיר בקשות ובירורים, ובדיוק אותם המסך מאשר ודוחה.
+    { method: 'GET', path: '/bookings', query: { id: bookingId, status: BOOKING_LOOKUP_STATUSES } },
+  )
+  if (!result.ok) {
+    console.error(`❌ Booking ownership lookup failed: ${result.status} ${result.error}`, { bookingId })
     return { ok: false, response: NextResponse.json({ error: LOOKUP_FAILED_MESSAGE }, { status: 502 }) }
   }
+  const json = result.data
 
   const booking = findBookingLocation(json, bookingId)
   if (!booking) {

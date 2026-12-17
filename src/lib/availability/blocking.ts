@@ -231,30 +231,34 @@ export async function writeCacheAvailability(
   userId: string,
   defaultRoomId: string | undefined,
   propertyId: string | undefined,
-): Promise<void> {
+): Promise<{ ok: true } | { ok: false; errors: string[] }> {
+  const errors: string[] = []
   try {
     const now = new Date().toISOString()
     const supabase = createServiceRoleClient()
 
     for (const [roomId, groups] of Object.entries(buildCacheUpdatesFromPayload(normalizedPayload, defaultRoomId))) {
       for (const { fields, dates } of groups) {
-        await supabase
+        const { error } = await supabase
           .from('availability_cache')
           .update({ ...fields, cached_at: now })
           .eq('user_id', userId)
           .eq('room_id', roomId)
           .in('date', dates)
+        if (error) errors.push(`update room ${roomId}: ${error.message}`)
       }
     }
 
     const insertRows = buildCacheRowsFromPayload(normalizedPayload, userId, defaultRoomId, propertyId, now)
-    for (const rows of Object.values(insertRows)) {
+    for (const [roomId, rows] of Object.entries(insertRows)) {
       if (!rows.length) continue
-      await supabase
+      const { error } = await supabase
         .from('availability_cache')
         .upsert(rows, { onConflict: 'user_id,room_id,date', ignoreDuplicates: true })
+      if (error) errors.push(`insert room ${roomId}: ${error.message}`)
     }
   } catch (err) {
-    console.warn('[rooms POST] availability_cache write failed (non-fatal):', err)
+    errors.push(err instanceof Error ? err.message : String(err))
   }
+  return errors.length ? { ok: false, errors } : { ok: true }
 }

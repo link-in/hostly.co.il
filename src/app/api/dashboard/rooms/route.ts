@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server'
 import { requireDashboardUser, resolveRoomId, type DashboardScope } from '@/lib/auth/dashboardAccess'
 import { parseCalendarUpdateBody, type CalendarUpdateEntry, type RoomCalendarUpdate } from '@/lib/dashboard/calendarUpdate'
-import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
 import { overlayAvailabilityCache, writeCacheAvailability, type PriceEntry } from '@/lib/availability/blocking'
-import { detectAndMarkCreditError, isBeds24CreditError } from '@/lib/beds24/creditGuard'
-import { describeBeds24Failure, hasBeds24Failure } from '@/lib/beds24/responseFailure'
+import { callBeds24 } from '@/lib/beds24/client'
 import { resolveBeds24Tokens } from '@/lib/onboarding/tokens'
 import { effectiveNumAvail, isClosedDay, parseBeds24Calendar } from '@/lib/beds24/calendar'
 import { buildHorizonRange, expandIsoDateRange } from '@/lib/dates/isoDate'
@@ -12,9 +10,6 @@ import { bookableInBeds24, extractAvailabilityMap, findUnappliedBlocks, formatSh
 
 export const dynamic = 'force-dynamic'
 
-const DEFAULT_BASE_URL = 'https://api.beds24.com/v2'
-
-const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
 
 interface Beds24RoomCalendarUpdate {
   roomId: number
@@ -77,27 +72,21 @@ export async function GET(request: Request) {
   const queryStartDate = process.env.BEDS24_INVENTORY_START_DATE ?? startDate
   const queryEndDate = process.env.BEDS24_INVENTORY_END_DATE ?? endDate
 
-  const url = new URL(`${getBaseUrl()}/inventory/rooms/calendar`)
   const queryOverride = process.env.BEDS24_INVENTORY_QUERY
-  if (queryOverride) {
-    const params = new URLSearchParams(queryOverride)
-    params.forEach((value, key) => {
-      url.searchParams.set(key, value)
-    })
-  } else {
-    url.searchParams.set('propertyId', propertyId)
-    url.searchParams.set('startDate', queryStartDate)
-    url.searchParams.set('endDate', queryEndDate)
-    url.searchParams.set('includePrices', normalizeBooleanParam('true') ?? '1')
-    url.searchParams.set('includeNumAvail', '1')
-    url.searchParams.set('includeOverrides', '1')
-    if (roomId) {
-      url.searchParams.set('roomId', roomId)
-    }
-    if (includeAvailability) {
-      url.searchParams.set('includeAvailability', normalizeBooleanParam(includeAvailability) ?? includeAvailability)
-    }
-  }
+  const calendarParams: Record<string, string | undefined> = queryOverride
+    ? Object.fromEntries(new URLSearchParams(queryOverride))
+    : {
+        propertyId,
+        startDate: queryStartDate,
+        endDate: queryEndDate,
+        includePrices: normalizeBooleanParam('true') ?? '1',
+        includeNumAvail: '1',
+        includeOverrides: '1',
+        roomId: roomId || undefined,
+        includeAvailability: includeAvailability
+          ? normalizeBooleanParam(includeAvailability) ?? includeAvailability
+          : undefined,
+      }
 
   // Prepare user-specific tokens if available (with DB fallback)
   const sessionTokens = session?.user?.beds24Token && session?.user?.beds24RefreshToken
@@ -107,90 +96,56 @@ export async function GET(request: Request) {
       }
     : undefined
   const userTokens = sessionTokens ?? (session?.user?.id ? await resolveBeds24Tokens(session.user.id) : undefined)
-
-  // Also fetch room base price from /inventory/rooms (fallback when calendar has no overrides)
-  // Note: /inventory/rooms does not support roomId filter — fetch all and filter in code
-  const roomsInfoUrl = new URL(`${getBaseUrl()}/inventory/rooms`)
-  roomsInfoUrl.searchParams.set('propertyId', propertyId)
-
-  // Fallback URL: try without propertyId when a specific roomId is given
-  // (room may belong to a different property than the user's default)
-  const fallbackUrl = roomId ? new URL(`${getBaseUrl()}/inventory/rooms/calendar`) : null
-  if (fallbackUrl) {
-    fallbackUrl.searchParams.set('roomId', roomId!)
-    fallbackUrl.searchParams.set('startDate', queryStartDate)
-    fallbackUrl.searchParams.set('endDate', queryEndDate)
-    fallbackUrl.searchParams.set('includePrices', '1')
-    fallbackUrl.searchParams.set('includeNumAvail', '1')
-    fallbackUrl.searchParams.set('includeOverrides', '1')
-  }
-
-  // Also query Beds24 ground-truth availability endpoint /inventory/rooms/availability
-  const availUrl = new URL(`${getBaseUrl()}/inventory/rooms/availability`)
-  if (roomId) availUrl.searchParams.set('roomId', roomId)
-  if (propertyId) availUrl.searchParams.set('propertyId', propertyId)
-  availUrl.searchParams.set('startDate', queryStartDate)
-  availUrl.searchParams.set('endDate', queryEndDate)
+  const ctx = { userId: session?.user?.id, tokens: userTokens, source: 'dashboard.rooms' }
+  const CALENDAR_PATH = '/inventory/rooms/calendar'
 
   try {
-    const [response, roomsInfoRes, availRes] = await Promise.all([
-      fetchWithTokenRefresh(url.toString(), {
-        headers: { 'content-type': 'application/json' },
-      }, userTokens, session?.user?.id),
-      fetchWithTokenRefresh(roomsInfoUrl.toString(), {}, userTokens, session?.user?.id),
-      fetchWithTokenRefresh(availUrl.toString(), {}, userTokens, session?.user?.id).catch(() => null),
+    const [calendar, roomsInfo, avail] = await Promise.all([
+      callBeds24(ctx, { method: 'GET', path: CALENDAR_PATH, query: calendarParams }),
+      // Room base price, the fallback when the calendar has no overrides.
+      // /inventory/rooms does not filter by roomId — fetch all and filter in code.
+      callBeds24(ctx, { method: 'GET', path: '/inventory/rooms', query: { propertyId } }),
+      // Beds24 ground-truth availability.
+      callBeds24(ctx, {
+        method: 'GET',
+        path: '/inventory/rooms/availability',
+        query: { roomId: roomId || undefined, propertyId, startDate: queryStartDate, endDate: queryEndDate },
+      }),
     ])
 
-    if (!response.ok) {
-      await detectAndMarkCreditError(response, session?.user?.id)
-      const details = await response.text()
+    if (!calendar.ok) {
       return NextResponse.json(
-        { error: 'Beds24 request failed', status: response.status, details, requestUrl: url.toString() },
-        { status: response.status === 402 ? 402 : 502 }
+        { error: 'Beds24 request failed', status: calendar.status, details: calendar.error },
+        { status: calendar.creditExhausted ? 402 : 502 },
       )
     }
 
-    let data = await response.json()
-    let availMap: Record<string, boolean> = {}
-    if (availRes && availRes.ok) {
-      try {
-        const availData = await availRes.json()
-        availMap = extractAvailabilityMap(availData, roomId)
-      } catch {
-        // Non-fatal availability parse failure
-      }
-    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let data: any = calendar.data
+    const availMap: Record<string, boolean> = avail.ok ? extractAvailabilityMap(avail.data, roomId) : {}
 
-    // If primary query returned empty and we have a fallback, retry without propertyId
+    // If the primary query came back empty for a specific room, retry without propertyId
+    // (the room may belong to a different property than the user's default).
     const primaryEmpty = Array.isArray(data?.data) ? data.data.length === 0 : !data?.data
-    if (primaryEmpty && fallbackUrl) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.log('[rooms GET] primary empty, retrying without propertyId:', fallbackUrl.toString())
-      }
-      const fallbackRes = await fetchWithTokenRefresh(fallbackUrl.toString(), {
-        headers: { 'content-type': 'application/json' },
-      }, userTokens, session?.user?.id)
-      if (fallbackRes.ok) {
-        const fallbackData = await fallbackRes.json()
+    if (primaryEmpty && roomId) {
+      const fallback = await callBeds24(ctx, {
+        method: 'GET',
+        path: CALENDAR_PATH,
+        query: { roomId, startDate: queryStartDate, endDate: queryEndDate, includePrices: '1', includeNumAvail: '1', includeOverrides: '1' },
+      })
+      if (fallback.ok) {
+        const fallbackData = fallback.data as { data?: unknown } | undefined
         const fallbackHasData = Array.isArray(fallbackData?.data) ? fallbackData.data.length > 0 : !!fallbackData?.data
-        if (fallbackHasData) {
-          if (process.env.NODE_ENV !== 'production') {
-            console.log('[rooms GET] fallback returned data:', JSON.stringify(fallbackData).slice(0, 500))
-          }
-          data = fallbackData
-        }
+        if (fallbackHasData) data = fallbackData
       }
     }
-    let roomsInfoData = null
-    if (roomsInfoRes.ok) {
-      roomsInfoData = await roomsInfoRes.json()
-    } else if (process.env.NODE_ENV !== 'production') {
-      const errText = await roomsInfoRes.text()
-      console.log('[rooms GET] roomsInfo FAILED:', roomsInfoRes.status, errText.slice(0, 300))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const roomsInfoData: any = roomsInfo.ok ? roomsInfo.data : null
+    if (!roomsInfo.ok && process.env.NODE_ENV !== 'production') {
+      console.log('[rooms GET] roomsInfo FAILED:', roomsInfo.status, roomsInfo.error.slice(0, 300))
     }
 
     if (process.env.NODE_ENV !== 'production') {
-      console.log('[rooms GET] Beds24 URL:', url.toString())
       console.log('[rooms GET] raw Beds24 response (first 5000 chars):', JSON.stringify(data).slice(0, 5000))
       console.log('[rooms GET] roomsInfo response (first 1000 chars):', JSON.stringify(roomsInfoData).slice(0, 1000))
     }
@@ -319,12 +274,6 @@ export async function POST(request: Request) {
   if (!built.ok) return built.response
   const normalizedPayload = built.payload
 
-  const url = new URL(`${getBaseUrl()}/inventory/rooms/calendar`)
-  url.searchParams.set('propertyId', propertyId)
-
-  console.log('[rooms POST] sending to Beds24 URL:', url.toString())
-  console.log('[rooms POST] payload:', JSON.stringify(normalizedPayload))
-
   // Prepare user-specific tokens if available (with DB fallback)
   const sessionTokens = session?.user?.beds24Token && session?.user?.beds24RefreshToken
     ? {
@@ -334,78 +283,62 @@ export async function POST(request: Request) {
     : undefined
   const userTokens = sessionTokens ?? (session?.user?.id ? await resolveBeds24Tokens(session.user.id) : undefined)
 
-  try {
-    const response = await fetchWithTokenRefresh(url.toString(), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(normalizedPayload),
-    }, userTokens, session?.user?.id)
+  // The shared client refuses the write when the credit window is nearly used up,
+  // marks the account suspended on credit exhaustion, and logs the write.
+  const result = await callBeds24(
+    { userId: session?.user?.id, tokens: userTokens, source: 'dashboard.rooms' },
+    { method: 'POST', path: '/inventory/rooms/calendar', query: { propertyId }, body: normalizedPayload },
+  )
 
-    if (!response.ok) {
-      await detectAndMarkCreditError(response, session?.user?.id)
-      const details = await response.text()
-      return NextResponse.json(
-        { error: 'Beds24 request failed', status: response.status, details, requestUrl: url.toString() },
-        { status: response.status === 402 ? 402 : 502 }
-      )
+  if (!result.ok) {
+    if (result.refused) {
+      return NextResponse.json({ error: result.error, retryAfterSeconds: result.credits?.resetsInSeconds ?? null }, { status: 429 })
     }
-
-    // clone() כדי ש-detectAndMarkCreditError עדיין יוכל לקרוא את גוף התגובה
-    const data = await response.clone().json()
-
-    // Beds24 מחזירה 201 גם כשהעדכון נכשל (למשל "invalid roomId") — הכשל נמצא בגוף התגובה.
-    // אסור להציג הצלחה ואסור לכתוב ל-availability_cache במקרה כזה.
-    if (hasBeds24Failure(data)) {
-      await detectAndMarkCreditError(response, session?.user?.id)
-      return NextResponse.json(
-        {
-          error: `Beds24 דחתה את העדכון: ${describeBeds24Failure(data)}`,
-          details: data,
-          requestUrl: url.toString(),
-        },
-        { status: isBeds24CreditError(response.status, data) ? 402 : 502 }
-      )
+    if (result.status === 0) {
+      return NextResponse.json({ error: 'Failed to reach Beds24', details: result.error }, { status: 502 })
     }
+    return NextResponse.json(
+      { error: `Beds24 דחתה את העדכון: ${result.error}`, status: result.status, details: result.body },
+      { status: result.creditExhausted ? 402 : 502 },
+    )
+  }
+  const data = result.data
 
-    // Beds24 can accept the POST and still leave dates open on the channels.
-    // Never report a block as done (or cache it) until Beds24 shows it closed.
-    const unappliedBlocks = await findUnappliedBlocks(normalizedPayload, {
-      userId: session?.user?.id,
-      defaultRoomId,
-      propertyId: propertyId ?? undefined,
-    })
-    const unappliedDates = Object.values(unappliedBlocks).flat().sort()
-    if (unappliedDates.length) {
-      console.error('[rooms POST] Beds24 accepted the block but dates are still open:', unappliedBlocks)
-      return NextResponse.json(
-        {
-          error: `Beds24 לא סגרה את התאריכים ${unappliedDates.map(formatShortDate).join(', ')} — הם עדיין פתוחים להזמנה בערוצים. נסו שוב.`,
-          unappliedBlocks,
-        },
-        { status: 502 }
-      )
-    }
-
-    // Persist numAvail changes to availability_cache so the next GET reflects blocking state.
-    // Beds24 calendar GET never returns numAvail, so we track it in Supabase.
-    if (session?.user?.id) {
-      await writeCacheAvailability(normalizedPayload, session.user.id, defaultRoomId, propertyId ?? undefined)
-    }
-
-    if (process.env.NODE_ENV !== 'production') {
-      console.log('[rooms POST] Beds24 response:', JSON.stringify(data))
-      return NextResponse.json({ data, debugPayload: normalizedPayload, requestUrl: url.toString() })
-    }
-    return NextResponse.json(data)
-  } catch (error) {
+  // Beds24 can accept the POST and still leave dates open on the channels.
+  // Never report a block as done (or cache it) until Beds24 shows it closed.
+  const unappliedBlocks = await findUnappliedBlocks(normalizedPayload, {
+    userId: session?.user?.id,
+    defaultRoomId,
+    propertyId: propertyId ?? undefined,
+  })
+  const unappliedDates = Object.values(unappliedBlocks).flat().sort()
+  if (unappliedDates.length) {
+    console.error('[rooms POST] Beds24 accepted the block but dates are still open:', unappliedBlocks)
     return NextResponse.json(
       {
-        error: 'Failed to reach Beds24',
-        details: error instanceof Error ? error.message : String(error),
+        error: `Beds24 לא סגרה את התאריכים ${unappliedDates.map(formatShortDate).join(', ')} — הם עדיין פתוחים להזמנה בערוצים. נסו שוב.`,
+        unappliedBlocks,
       },
       { status: 502 }
     )
   }
+
+  // Persist numAvail changes to availability_cache so the next GET reflects blocking state.
+  // Beds24 calendar GET never returns numAvail, so we track it in Supabase.
+  // Beds24 already holds the change; a failed cache write only delays the mirror
+  // until the next webhook or sync, so it is reported, not treated as a failure.
+  let cacheStale = false
+  if (session?.user?.id) {
+    const cacheWrite = await writeCacheAvailability(normalizedPayload, session.user.id, defaultRoomId, propertyId ?? undefined)
+    if (!cacheWrite.ok) {
+      cacheStale = true
+      console.error('[rooms POST] availability_cache write failed:', cacheWrite.errors.join('; '))
+    }
+  }
+
+  const headers = cacheStale ? { 'X-Hostly-Cache-Stale': '1' } : undefined
+  if (process.env.NODE_ENV !== 'production') {
+    return NextResponse.json({ data, debugPayload: normalizedPayload }, { headers })
+  }
+  return NextResponse.json(data, { headers })
 }
