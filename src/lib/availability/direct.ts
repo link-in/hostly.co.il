@@ -7,12 +7,10 @@
  * Used by /api/public/calendar when the operator prefers always-fresh data.
  */
 
-import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import { effectiveNumAvail, parseBeds24Calendar, priceForGuests } from '@/lib/beds24/calendar'
+import { effectiveNumAvail, priceForGuests, type CalendarDay } from '@/lib/beds24/calendar'
+import { fetchCalendarDays } from '@/lib/beds24/calendarApi'
 import { fetchBookedNights } from '@/lib/beds24/bookedNights'
 import type { AvailabilityRow, CachedAvailability } from './cache'
-
-const BEDS24_BASE_URL = process.env.BEDS24_API_BASE_URL ?? 'https://api.beds24.com/v2'
 
 interface DayRow {
 	date: string
@@ -22,8 +20,8 @@ interface DayRow {
 }
 
 /** Days with a price for `numGuest` guests; a day without a price is not offered. */
-function daysFromCalendar( data: unknown, numGuest: number ): DayRow[] {
-	return parseBeds24Calendar( data ).flatMap( ( day ): DayRow[] => {
+function daysFromCalendar( calendarDays: CalendarDay[], numGuest: number ): DayRow[] {
+	return calendarDays.flatMap( ( day ): DayRow[] => {
 		const price = priceForGuests( day, numGuest )
 		return price === undefined
 			? []
@@ -62,39 +60,18 @@ export async function fetchLiveAvailability(
 
 	try {
 		// ── Fetch calendar from Beds24 ──────────────────────────────────────
-		const calUrl = new URL( `${ BEDS24_BASE_URL }/inventory/rooms/calendar` )
-		if ( propertyId ) calUrl.searchParams.set( 'propertyId', propertyId )
-		calUrl.searchParams.set( 'roomId', roomId )
-		calUrl.searchParams.set( 'startDate', from )
-		calUrl.searchParams.set( 'endDate', to )
-		calUrl.searchParams.set( 'includePrices', '1' )
-		calUrl.searchParams.set( 'includeNumAvail', '1' )
-		calUrl.searchParams.set( 'includeOverrides', '1' )
-		// Without this Beds24 omits minStay and every night would show a one-night minimum.
-		calUrl.searchParams.set( 'includeMinStay', '1' )
-
-		console.log( `[LiveAvail] Fetching calendar: ${ calUrl.toString() }` )
-
-		const calResponse = await fetchWithTokenRefresh(
-			calUrl.toString(),
-			{ headers: { 'content-type': 'application/json' } },
-			{ accessToken, refreshToken },
-			userId,
+		const calendar = await fetchCalendarDays(
+			{ userId, tokens: { accessToken, refreshToken }, source: 'availability.live' },
+			{ propertyId, roomId, startDate: from, endDate: to },
 		)
 
-		if ( ! calResponse.ok ) {
-			const errBody = await calResponse.text().catch( () => '(unreadable)' )
-			console.error(
-				`[LiveAvail] /inventory/rooms/calendar returned ${ calResponse.status } — body: ${ errBody }`,
-			)
+		if ( ! calendar.ok ) {
+			console.error( `[LiveAvail] /inventory/rooms/calendar returned ${ calendar.status } — ${ calendar.error }` )
 			return null
 		}
 
-		const calData: unknown = await calResponse.json()
-
 		// ── Parse calendar ──────────────────────────────────────────────────
-		console.log( '[LiveAvail] Raw calendar response:', JSON.stringify( calData ).slice( 0, 500 ) )
-		const days = daysFromCalendar( calData, numGuest )
+		const days = daysFromCalendar( calendar.days, numGuest )
 
 		if ( days.length === 0 ) {
 			console.warn(
@@ -115,7 +92,6 @@ export async function fetchLiveAvailability(
 
 		// ── Fetch blocked dates (bookings) ──────────────────────────────────
 		const blockedDates = await fetchBookedNights( {
-			baseUrl: BEDS24_BASE_URL,
 			propertyId,
 			roomId,
 			startDate: from,

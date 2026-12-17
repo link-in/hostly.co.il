@@ -6,7 +6,11 @@ import { GET, POST, PATCH, DELETE } from './route'
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }))
 vi.mock('@/lib/auth/authOptions', () => ({ authOptions: {} }))
 vi.mock('@/lib/beds24/tokenManager', () => ({ fetchWithTokenRefresh: vi.fn() }))
-vi.mock('@/lib/beds24/creditGuard', () => ({ detectAndMarkCreditError: vi.fn() }))
+vi.mock('@/lib/beds24/creditGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/beds24/creditGuard')>()),
+  detectAndMarkCreditError: vi.fn(),
+  markBeds24Suspended: vi.fn().mockResolvedValue(undefined),
+}))
 vi.mock('@/lib/notifications/bookingAlerts', () => ({ notifyOwnersOfBookingCancellation: vi.fn().mockResolvedValue({}) }))
 vi.mock('@/lib/availability/cache', () => ({ refreshRoomCache: vi.fn().mockResolvedValue({ upserted: 10 }) }))
 vi.mock('@/lib/supabase/server', () => ({
@@ -424,7 +428,7 @@ describe('/api/dashboard/bookings — booking ownership by id', () => {
     expect(lookupUrl.pathname).toMatch(/\/bookings$/)
     expect(lookupUrl.searchParams.get('id')).toBe('55555')
     expect(lookupUrl.searchParams.getAll('status')).toEqual(expect.arrayContaining(['request', 'inquiry', 'cancelled']))
-    expect(vi.mocked(fetchWithTokenRefresh).mock.calls[0][1]?.method).toBeUndefined()
+    expect(vi.mocked(fetchWithTokenRefresh).mock.calls[0][1]?.method ?? 'GET').toBe('GET')
   })
 
   it.each([

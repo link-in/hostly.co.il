@@ -9,13 +9,12 @@
  */
 
 import { createServiceRoleClient } from '@/lib/supabase/server'
-import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import { effectiveNumAvail, parseBeds24Calendar, priceForGuests, type PricesByGuest } from '@/lib/beds24/calendar'
+import { effectiveNumAvail, priceForGuests, type CalendarDay, type PricesByGuest } from '@/lib/beds24/calendar'
+import { fetchCalendarDays } from '@/lib/beds24/calendarApi'
 import { fetchBookedNights } from '@/lib/beds24/bookedNights'
 import { buildHorizonRange } from '@/lib/dates/isoDate'
 import crypto from 'crypto'
 
-const BEDS24_BASE_URL = process.env.BEDS24_API_BASE_URL ?? 'https://api.beds24.com/v2'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -53,9 +52,9 @@ interface FlatRow {
   minStay: number
 }
 
-/** Cache rows from a Beds24 calendar response. A day without a price is not cached. */
-function cacheRowsFromCalendar(data: unknown): FlatRow[] {
-  return parseBeds24Calendar(data).flatMap((day): FlatRow[] =>
+/** Cache rows from the calendar days. A day without a price is not cached. */
+function cacheRowsFromDays(days: CalendarDay[]): FlatRow[] {
+  return days.flatMap((day): FlatRow[] =>
     day.price === undefined
       ? []
       : [{ date: day.date, price: day.price, prices: day.prices, numAvail: effectiveNumAvail(day), minStay: day.minStay ?? 1 }],
@@ -93,33 +92,17 @@ export async function refreshRoomCache(
   try {
     const { startDate, endDate } = buildHorizonRange(CACHE_HORIZON_MONTHS)
 
-    const url = new URL(`${BEDS24_BASE_URL}/inventory/rooms/calendar`)
-    url.searchParams.set('propertyId', propertyId)
-    url.searchParams.set('roomId', roomId)
-    url.searchParams.set('startDate', startDate)
-    url.searchParams.set('endDate', endDate)
-    url.searchParams.set('includePrices', '1')
-    url.searchParams.set('includeAvailability', '1')
-    url.searchParams.set('includeNumAvail', '1')
-    url.searchParams.set('includeOverrides', '1')
-    // Without this Beds24 omits minStay and every night would be cached as a one-night minimum.
-    url.searchParams.set('includeMinStay', '1')
-
-    const response = await fetchWithTokenRefresh(
-      url.toString(),
-      { headers: { 'content-type': 'application/json' } },
-      { accessToken, refreshToken },
-      userId,
+    const calendar = await fetchCalendarDays(
+      { userId, tokens: { accessToken, refreshToken }, source: 'cache.refresh' },
+      { propertyId, roomId, startDate, endDate, includeAvailability: '1' },
     )
 
-    if (!response.ok) {
-      const details = await response.text()
-      console.error(`[AvailabilityCache] Beds24 error ${response.status}:`, details)
-      return { upserted: 0, error: `Beds24 returned ${response.status}` }
+    if (!calendar.ok) {
+      console.error(`[AvailabilityCache] Beds24 error ${calendar.status}:`, calendar.error)
+      return { upserted: 0, error: `Beds24 returned ${calendar.status}` }
     }
 
-    const data = await response.json()
-    const rows = cacheRowsFromCalendar(data)
+    const rows = cacheRowsFromDays(calendar.days)
 
     if (!rows.length) {
       console.warn(`[AvailabilityCache] No rows returned for room ${roomId}`)
@@ -131,7 +114,6 @@ export async function refreshRoomCache(
     // "Auto Reduce Availability" is not enabled in Beds24.  Fetching the
     // actual bookings and zeroing those nights guarantees accuracy.
     const blockedDates = await fetchBookedNights({
-      baseUrl: BEDS24_BASE_URL,
       propertyId,
       roomId,
       startDate,

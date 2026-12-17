@@ -447,7 +447,7 @@ export async function PATCH(request: Request) {
   const userTokens = extractUserTokens(session)
 
   // The booking itself must belong to the user — the id comes from the client
-  const owned = await loadOwnedBooking({ baseUrl: getBaseUrl(), scope, bookingId, userTokens, userId: session.user.id })
+  const owned = await loadOwnedBooking({ scope, bookingId, userTokens, userId: session.user.id })
   if (!owned.ok) return owned.response
 
   // Build update payload for Beds24 V2 API
@@ -710,7 +710,7 @@ export async function DELETE(request: Request) {
   const userTokens = extractUserTokens(session)
 
   // The booking itself must belong to the user; its property and room come from Beds24, not the client
-  const owned = await loadOwnedBooking({ baseUrl: getBaseUrl(), scope, bookingId, userTokens, userId: session.user.id })
+  const owned = await loadOwnedBooking({ scope, bookingId, userTokens, userId: session.user.id })
   if (!owned.ok) return owned.response
   const { propertyId, roomId } = owned.booking
 

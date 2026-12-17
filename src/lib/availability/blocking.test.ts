@@ -284,11 +284,11 @@ describe('writeCacheAvailability', () => {
 
   it('does not throw and leaves the cache untouched when the payload has no numAvail entries', async () => {
     const payload = [{ roomId: 638851, calendar: [{ from: '2026-07-12', to: '2026-07-12', price1: 600 }] }]
-    await expect(writeCacheAvailability(payload, 'user-1', undefined, undefined)).resolves.toBeUndefined()
+    await expect(writeCacheAvailability(payload, 'user-1', undefined, undefined)).resolves.toEqual({ ok: true })
     expect(fakeClient.__table('availability_cache')).toHaveLength(0)
   })
 
-  it('swallows Supabase errors instead of throwing (non-fatal by design)', async () => {
+  it('reports a thrown Supabase error instead of throwing (the caller decides)', async () => {
     fakeClient = {
       from: () => {
         throw new Error('connection lost')
@@ -296,7 +296,20 @@ describe('writeCacheAvailability', () => {
       __table: () => [],
     }
     const payload = [{ roomId: 638851, calendar: [{ from: '2026-07-12', to: '2026-07-12', numAvail: 0 }] }]
-    await expect(writeCacheAvailability(payload, 'user-1', undefined, undefined)).resolves.toBeUndefined()
+    await expect(writeCacheAvailability(payload, 'user-1', undefined, undefined)).resolves.toEqual({ ok: false, errors: ['connection lost'] })
+  })
+
+  it('reports an error Supabase returns (it does not throw) per room', async () => {
+    const failing = {
+      update: () => failing,
+      upsert: () => Promise.resolve({ error: { message: 'permission denied' } }),
+      eq: () => failing,
+      in: () => Promise.resolve({ error: { message: 'permission denied' } }),
+    }
+    fakeClient = { from: () => failing, __table: () => [] } as unknown as typeof fakeClient
+    const payload = [{ roomId: 638851, calendar: [{ from: '2026-07-12', to: '2026-07-12', numAvail: 0 }] }]
+    const result = await writeCacheAvailability(payload, 'user-1', undefined, undefined)
+    expect(result).toEqual({ ok: false, errors: ['update room 638851: permission denied', 'insert room 638851: permission denied'] })
   })
 })
 

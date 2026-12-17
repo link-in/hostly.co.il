@@ -34,7 +34,6 @@ describe('bookedNightsFromBookings', () => {
 
 describe('fetchBookedNights', () => {
   const query = {
-    baseUrl: 'https://beds24.test/v2',
     propertyId: '306559',
     roomId: '638851',
     startDate: '2026-12-01',

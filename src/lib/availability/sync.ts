@@ -6,8 +6,7 @@
  * and tell which "blocked" dates are still open there, so callers can refuse
  * to report success (POST), flag the drift (GET) or repair it (cron).
  */
-import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import { BEDS24_BASE_URL } from '@/lib/onboarding/constants'
+import { callBeds24 } from '@/lib/beds24/client'
 import { expandDateRangeLocal } from '@/lib/availability/blocking'
 import { hasBeds24Failure } from '@/lib/beds24/responseFailure'
 import { hasAvailabilityInfo, isClosedDay, parseBeds24Calendar } from '@/lib/beds24/calendar'
@@ -169,33 +168,21 @@ function dateSpan(dates: string[]): { from: string; to: string } {
   return { from: sorted[0], to: sorted[sorted.length - 1] }
 }
 
-async function fetchJson(url: URL, ref: Beds24RoomRef): Promise<unknown | null> {
-  try {
-    const response = await fetchWithTokenRefresh(url.toString(), { headers: { 'content-type': 'application/json' } }, undefined, ref.userId)
-    if (!response.ok) return null
-    return await response.json()
-  } catch {
-    return null
-  }
+async function readBeds24(path: string, query: Record<string, string | undefined>, ref: Beds24RoomRef): Promise<unknown | null> {
+  const result = await callBeds24({ userId: ref.userId, source: 'blocks.verify' }, { method: 'GET', path, query })
+  return result.ok ? result.data : null
 }
 
 /** Read the current open/closed state of `dates` from Beds24. Returns null when Beds24 could not be read. */
 export async function fetchBeds24OpenState(ref: Beds24RoomRef, dates: string[]): Promise<Beds24OpenState | null> {
   if (!dates.length) return { availability: {}, calendar: {} }
   const { from, to } = dateSpan(dates)
+  const range = { roomId: ref.roomId, propertyId: ref.propertyId, startDate: from, endDate: to }
 
-  const availabilityUrl = new URL(`${BEDS24_BASE_URL}/inventory/rooms/availability`)
-  const calendarUrl = new URL(`${BEDS24_BASE_URL}/inventory/rooms/calendar`)
-  for (const url of [availabilityUrl, calendarUrl]) {
-    url.searchParams.set('roomId', ref.roomId)
-    if (ref.propertyId) url.searchParams.set('propertyId', ref.propertyId)
-    url.searchParams.set('startDate', from)
-    url.searchParams.set('endDate', to)
-  }
-  calendarUrl.searchParams.set('includeNumAvail', '1')
-  calendarUrl.searchParams.set('includeOverrides', '1')
-
-  const [availabilityData, calendarData] = await Promise.all([fetchJson(availabilityUrl, ref), fetchJson(calendarUrl, ref)])
+  const [availabilityData, calendarData] = await Promise.all([
+    readBeds24('/inventory/rooms/availability', range, ref),
+    readBeds24('/inventory/rooms/calendar', { ...range, includeNumAvail: '1', includeOverrides: '1' }, ref),
+  ])
   if (availabilityData === null && calendarData === null) return null
 
   return {
@@ -245,19 +232,14 @@ export async function findUnappliedBlocks(
 
 /** Push a blackout for `dates` to Beds24. Returns true when Beds24 accepted it. */
 export async function pushBlackout(ref: Beds24RoomRef, dates: string[]): Promise<boolean> {
-  const url = new URL(`${BEDS24_BASE_URL}/inventory/rooms/calendar`)
-  if (ref.propertyId) url.searchParams.set('propertyId', ref.propertyId)
-  try {
-    const response = await fetchWithTokenRefresh(
-      url.toString(),
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(buildBlackoutPayload(ref.roomId, dates)) },
-      undefined,
-      ref.userId,
-    )
-    if (!response.ok) return false
-    const body = await response.json().catch(() => null)
-    return !hasBeds24Failure(body)
-  } catch {
-    return false
-  }
+  const result = await callBeds24(
+    { userId: ref.userId, source: 'blocks.push' },
+    {
+      method: 'POST',
+      path: '/inventory/rooms/calendar',
+      query: { propertyId: ref.propertyId },
+      body: buildBlackoutPayload(ref.roomId, dates),
+    },
+  )
+  return result.ok
 }
