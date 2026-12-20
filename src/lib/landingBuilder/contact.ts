@@ -67,14 +67,16 @@ export interface InquiryDetails {
   nights: number
   /** Formatted quote from the site's nightly prices, when known. */
   total?: string | null
+  guests?: number | null
 }
 
 const formatIsoDay = (iso: string) => iso.split('-').reverse().join('/')
 
-export function buildInquiryMessage({ siteTitle, checkIn, checkOut, nights, total }: InquiryDetails): string {
+export function buildInquiryMessage({ siteTitle, checkIn, checkOut, nights, total, guests }: InquiryDetails): string {
   const greeting = `שלום, אשמח לבדוק זמינות ב${siteTitle}`
   if (!checkIn || !checkOut) return `${greeting}.`
-  const stay = `${greeting} מ-${formatIsoDay(checkIn)} עד ${formatIsoDay(checkOut)} (${nights} לילות)`
+  const party = guests ? `, ${guests} אורחים` : ''
+  const stay = `${greeting} מ-${formatIsoDay(checkIn)} עד ${formatIsoDay(checkOut)} (${nights} לילות${party})`
   return total ? `${stay}, מחיר באתר: ${total}.` : `${stay}.`
 }
 

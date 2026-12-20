@@ -2,6 +2,8 @@ import { after } from 'next/server'
 import { getAvailability, refreshRoomCache } from '@/lib/availability/cache'
 import { fetchLiveAvailability } from '@/lib/availability/direct'
 import { createServiceRoleClient } from '@/lib/supabase/server'
+import { withTimeout } from '@/lib/utils/withTimeout'
+import { findPublishedSiteRoom } from '../persistence/publishedSiteRepository'
 import type { NightlyRate } from './nightlyRates'
 import { loadSiteAvailability, type SiteAvailabilityDeps, type SiteRoom } from './siteAvailability'
 
@@ -50,4 +52,17 @@ export async function getRoomAvailability(room: SiteRoom): Promise<NightlyRate[]
     console.error('[site-availability] Loading availability failed:', error)
     return null
   }
+}
+
+/** Server rendering must not wait on a slow upstream call; past this the browser loads availability itself. */
+export const SERVER_RENDER_AVAILABILITY_TIMEOUT_MS = 2000
+
+/** Nights for rendering a published site on the server, or null (the client fetch takes over). */
+export async function loadPublishedSiteNights(address: string): Promise<NightlyRate[] | null> {
+  const room = await findPublishedSiteRoom(address).catch((error) => {
+    console.error('[site-availability] Site lookup failed:', error)
+    return null
+  })
+  if (!room) return null
+  return withTimeout(getRoomAvailability(room), SERVER_RENDER_AVAILABILITY_TIMEOUT_MS, null)
 }

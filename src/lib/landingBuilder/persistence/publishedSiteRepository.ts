@@ -64,6 +64,22 @@ export async function listPublishedSiteRooms(): Promise<PublishedSiteRoom[]> {
   return (data ?? []).map(toSiteRoom).filter((room): room is PublishedSiteRoom => room !== null)
 }
 
+export interface SiteLastModified {
+  lastModified: string | null
+}
+
+/** Any site at the address (wizard or old landing editor); null when there is none. */
+export async function findSiteLastModified(address: string): Promise<SiteLastModified | null> {
+  const { data, error } = await createServiceRoleClient()
+    .from('landing_pages')
+    .select('published_at, updated_at')
+    .eq('subdomain', address)
+    .maybeSingle()
+  if (error) throw new Error(`Looking up the site failed: ${error.message}`)
+  if (!data) return null
+  return { lastModified: ((data.published_at ?? data.updated_at) as string | null) ?? null }
+}
+
 /** Public read: only the published snapshot, never the working draft or owner data. */
 export async function loadPublishedDraft(address: string): Promise<LandingDraft | null> {
   const { data, error } = await createServiceRoleClient()

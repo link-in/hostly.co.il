@@ -33,6 +33,12 @@ export function selectStayDate(range: StayRange, iso: string, isBlocked: IsNight
   return { checkIn: range.checkIn, checkOut: iso }
 }
 
+/** False when a range set from outside the calendar (e.g. a deep link) covers a night that can't be booked. */
+export function isSelectableRange(range: StayRange, isBlocked: IsNightBlocked): boolean {
+  if (!range.checkIn) return !range.checkOut
+  return range.checkOut ? !rangeHasBlockedNight(range.checkIn, range.checkOut, isBlocked) : !isBlocked(range.checkIn)
+}
+
 export function countNights(range: StayRange): number {
   if (!range.checkIn || !range.checkOut) return 0
   return differenceInCalendarDays(parseISO(range.checkOut), parseISO(range.checkIn))

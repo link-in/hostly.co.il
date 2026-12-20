@@ -8,6 +8,8 @@ export interface AvailabilitySource {
   /** Cache key: changes when the room/site changes. */
   key: string
   load: () => Promise<NightlyRate[] | null>
+  /** Rows already loaded on the server, so the first render shows real prices. */
+  initial?: NightlyRate[] | null
 }
 
 const AvailabilitySourceContext = createContext<AvailabilitySource | null>(null)
@@ -37,6 +39,7 @@ export function useNightlyRates(): NightlyRatesState {
     queryKey: ['nightly-rates', source?.key ?? 'none'],
     queryFn: () => source!.load(),
     enabled: source !== null,
+    initialData: source?.initial ?? undefined,
   })
   const rows = query.data
   const rates = useMemo(() => (rows && rows.length > 0 ? indexRates(rows) : null), [rows])

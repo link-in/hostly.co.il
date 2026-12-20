@@ -3,6 +3,7 @@ import {
   EMPTY_RANGE,
   countNights,
   isInRange,
+  isSelectableRange,
   rangeHasBlockedNight,
   selectStayDate,
   type StayRange,
@@ -86,5 +87,22 @@ describe('isInRange', () => {
     const range: StayRange = { checkIn: '2026-11-02', checkOut: '2026-11-04' }
     expect(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'].map((d) => isInRange(range, d)))
       .toEqual([false, true, true, true, false])
+  })
+})
+
+describe('isSelectableRange', () => {
+  it('accepts an empty range and a range of open nights', () => {
+    expect(isSelectableRange(EMPTY_RANGE, blocked('2026-11-02'))).toBeTruthy()
+    expect(isSelectableRange({ checkIn: '2026-11-02', checkOut: '2026-11-04' }, none)).toBeTruthy()
+  })
+
+  it('rejects a range covering a blocked night, including check-in', () => {
+    expect(isSelectableRange({ checkIn: '2026-11-02', checkOut: '2026-11-04' }, blocked('2026-11-03'))).toBe(false)
+    expect(isSelectableRange({ checkIn: '2026-11-02', checkOut: '2026-11-04' }, blocked('2026-11-02'))).toBe(false)
+    expect(isSelectableRange({ checkIn: '2026-11-02', checkOut: null }, blocked('2026-11-02'))).toBe(false)
+  })
+
+  it('ignores a blocked check-out day (that night is not stayed)', () => {
+    expect(isSelectableRange({ checkIn: '2026-11-02', checkOut: '2026-11-04' }, blocked('2026-11-04'))).toBeTruthy()
   })
 })

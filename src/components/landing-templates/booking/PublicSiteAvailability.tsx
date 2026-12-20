@@ -1,8 +1,10 @@
 'use client'
 
 import { useMemo, type ReactNode } from 'react'
-import { siteAvailabilityResponseSchema } from '@/lib/landingBuilder/availability/nightlyRates'
+import { siteAvailabilityResponseSchema, type NightlyRate } from '@/lib/landingBuilder/availability/nightlyRates'
+import type { StayDeepLink } from '@/lib/landingBuilder/stayDeepLink'
 import { AvailabilitySourceProvider, LandingQueryProvider } from './availabilitySource'
+import { InitialStayProvider } from './initialStay'
 
 async function fetchSiteNights(address: string) {
   const response = await fetch(`/api/sites/${encodeURIComponent(address)}/availability`)
@@ -11,11 +13,23 @@ async function fetchSiteNights(address: string) {
   return parsed.success ? parsed.data.nights : null
 }
 
-export default function PublicSiteAvailability({ address, children }: { address: string; children: ReactNode }) {
-  const source = useMemo(() => ({ key: `site:${address}`, load: () => fetchSiteNights(address) }), [address])
+interface PublicSiteAvailabilityProps {
+  address: string
+  initialNights: NightlyRate[] | null
+  initialStay: StayDeepLink | null
+  children: ReactNode
+}
+
+export default function PublicSiteAvailability({ address, initialNights, initialStay, children }: PublicSiteAvailabilityProps) {
+  const source = useMemo(
+    () => ({ key: `site:${address}`, load: () => fetchSiteNights(address), initial: initialNights }),
+    [address, initialNights],
+  )
   return (
     <LandingQueryProvider>
-      <AvailabilitySourceProvider source={source}>{children}</AvailabilitySourceProvider>
+      <AvailabilitySourceProvider source={source}>
+        <InitialStayProvider stay={initialStay}>{children}</InitialStayProvider>
+      </AvailabilitySourceProvider>
     </LandingQueryProvider>
   )
 }

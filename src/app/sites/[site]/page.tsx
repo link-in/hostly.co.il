@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation'
 import PublishedSite from '@/components/landing-templates/PublishedSite'
+import { loadPublishedSiteNights } from '@/lib/landingBuilder/availability/serverAvailability'
 import { findPublishedDraft } from '@/lib/landingBuilder/persistence/findPublishedDraft'
+import { parseStayDeepLink, type SearchParams } from '@/lib/landingBuilder/stayDeepLink'
 import { createServerClient } from '@/lib/supabase/server'
 import LandingPageClient from './LandingPageClient'
 
@@ -8,12 +10,21 @@ export const dynamic = 'force-dynamic'
 
 interface PageProps {
   params: Promise<{ site: string }>
+  searchParams: Promise<SearchParams>
 }
 
-export default async function SitePage({ params }: PageProps) {
+export default async function SitePage({ params, searchParams }: PageProps) {
   const { site } = await params
   const publishedDraft = await findPublishedDraft(site)
-  if (publishedDraft) return <PublishedSite draft={publishedDraft} />
+  if (publishedDraft) {
+    return (
+      <PublishedSite
+        draft={publishedDraft}
+        nights={await loadPublishedSiteNights(site)}
+        initialStay={parseStayDeepLink(await searchParams)}
+      />
+    )
+  }
 
   const supabase = createServerClient()
   

@@ -50,6 +50,11 @@ describe('inquiry links', () => {
     expect(buildInquiryMessage({ ...details, checkOut: null })).toBe('שלום, אשמח לבדוק זמינות בנוף הרים.')
   })
 
+  it('adds the party size when known', () => {
+    expect(buildInquiryMessage({ ...details, guests: 4 })).toBe('שלום, אשמח לבדוק זמינות בנוף הרים מ-05/11/2026 עד 07/11/2026 (2 לילות, 4 אורחים).')
+    expect(buildInquiryMessage({ ...details, guests: null })).toBe(buildInquiryMessage(details))
+  })
+
   it('builds an encoded wa.me link only for a usable number', () => {
     expect(buildWhatsAppHref('050-1234567', 'שלום')).toBe(`https://wa.me/972501234567?text=${encodeURIComponent('שלום')}`)
     expect(buildWhatsAppHref('', 'שלום')).toBeNull()
