@@ -5,7 +5,14 @@ import { createServiceRoleClient } from '@/lib/supabase/server'
 import { withTimeout } from '@/lib/utils/withTimeout'
 import { findPublishedSiteRoom } from '../persistence/publishedSiteRepository'
 import type { NightlyRate } from './nightlyRates'
-import { loadSiteAvailability, type SiteAvailabilityDeps, type SiteRoom } from './siteAvailability'
+import {
+  bookingWindow,
+  loadSiteAvailability,
+  toServerRenderedNights,
+  type ServerRenderedNights,
+  type SiteAvailabilityDeps,
+  type SiteRoom,
+} from './siteAvailability'
 
 interface OwnerBeds24Access {
   propertyId: string
@@ -54,15 +61,25 @@ export async function getRoomAvailability(room: SiteRoom): Promise<NightlyRate[]
   }
 }
 
-/** Server rendering must not wait on a slow upstream call; past this the browser loads availability itself. */
-export const SERVER_RENDER_AVAILABILITY_TIMEOUT_MS = 2000
+/** Cap on the cache read during server rendering; past it the browser loads availability itself. */
+export const SERVER_RENDER_AVAILABILITY_TIMEOUT_MS = 1000
 
-/** Nights for rendering a published site on the server, or null (the client fetch takes over). */
-export async function loadPublishedSiteNights(address: string): Promise<NightlyRate[] | null> {
-  const room = await findPublishedSiteRoom(address).catch((error) => {
-    console.error('[site-availability] Site lookup failed:', error)
+async function readCachedNights(room: SiteRoom): Promise<ServerRenderedNights | null> {
+  const window = bookingWindow(new Date())
+  const cached = await getAvailability(room.userId, room.roomId, window.from, window.to)
+  return toServerRenderedNights(cached)
+}
+
+/**
+ * Cached nights for rendering a published site, or null (the browser fetch takes over).
+ * Never calls the channel manager, so a cold cache can't slow the page down.
+ */
+export async function loadPublishedSiteNights(address: string): Promise<ServerRenderedNights | null> {
+  try {
+    const room = await findPublishedSiteRoom(address)
+    return room ? await withTimeout(readCachedNights(room), SERVER_RENDER_AVAILABILITY_TIMEOUT_MS, null) : null
+  } catch (error) {
+    console.error('[site-availability] Server-render availability failed:', error)
     return null
-  })
-  if (!room) return null
-  return withTimeout(getRoomAvailability(room), SERVER_RENDER_AVAILABILITY_TIMEOUT_MS, null)
+  }
 }

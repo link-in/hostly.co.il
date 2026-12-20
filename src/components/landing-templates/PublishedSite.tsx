@@ -1,4 +1,4 @@
-import type { NightlyRate } from '@/lib/landingBuilder/availability/nightlyRates'
+import type { ServerRenderedNights } from '@/lib/landingBuilder/availability/siteAvailability'
 import { buildLodgingStructuredData, serializeJsonLd } from '@/lib/landingBuilder/publishing/structuredData'
 import { buildPreviewModel } from '@/lib/landingBuilder/selectors'
 import type { StayDeepLink } from '@/lib/landingBuilder/stayDeepLink'
@@ -9,8 +9,8 @@ import './landing-reset.css'
 
 interface PublishedSiteProps {
   draft: LandingDraft
-  /** Loaded on the server so prices are in the HTML; null leaves loading to the browser. */
-  nights: NightlyRate[] | null
+  /** Cached nights, so prices are in the HTML; null leaves loading to the browser. */
+  nights: ServerRenderedNights | null
   initialStay: StayDeepLink | null
 }
 
@@ -20,7 +20,7 @@ export default function PublishedSite({ draft, nights, initialStay }: PublishedS
     <main className="site-builder @container min-h-dvh" dir="rtl">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildLodgingStructuredData(draft, nights)) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildLodgingStructuredData(draft, nights?.nights ?? null)) }}
       />
       <PublicSiteAvailability address={draft.siteAddress} initialNights={nights} initialStay={initialStay}>
         <TemplateRenderer model={buildPreviewModel(draft)} />

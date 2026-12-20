@@ -15,15 +15,9 @@ interface PageProps {
 
 export default async function SitePage({ params, searchParams }: PageProps) {
   const { site } = await params
-  const publishedDraft = await findPublishedDraft(site)
+  const [publishedDraft, nights] = await Promise.all([findPublishedDraft(site), loadPublishedSiteNights(site)])
   if (publishedDraft) {
-    return (
-      <PublishedSite
-        draft={publishedDraft}
-        nights={await loadPublishedSiteNights(site)}
-        initialStay={parseStayDeepLink(await searchParams)}
-      />
-    )
+    return <PublishedSite draft={publishedDraft} nights={nights} initialStay={parseStayDeepLink(await searchParams)} />
   }
 
   const supabase = createServerClient()

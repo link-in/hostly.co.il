@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, type ReactNode } from 'react'
-import { siteAvailabilityResponseSchema, type NightlyRate } from '@/lib/landingBuilder/availability/nightlyRates'
+import { siteAvailabilityResponseSchema } from '@/lib/landingBuilder/availability/nightlyRates'
+import type { ServerRenderedNights } from '@/lib/landingBuilder/availability/siteAvailability'
 import type { StayDeepLink } from '@/lib/landingBuilder/stayDeepLink'
 import { AvailabilitySourceProvider, LandingQueryProvider } from './availabilitySource'
 import { InitialStayProvider } from './initialStay'
@@ -15,7 +16,7 @@ async function fetchSiteNights(address: string) {
 
 interface PublicSiteAvailabilityProps {
   address: string
-  initialNights: NightlyRate[] | null
+  initialNights: ServerRenderedNights | null
   initialStay: StayDeepLink | null
   children: ReactNode
 }

@@ -19,15 +19,9 @@ const getPublishedDraft = cache(findPublishedDraft)
 
 export default async function SitePage({ params, searchParams }: PageProps) {
   const { site } = await params
-  const publishedDraft = await getPublishedDraft(site)
+  const [publishedDraft, nights] = await Promise.all([getPublishedDraft(site), loadPublishedSiteNights(site)])
   if (publishedDraft) {
-    return (
-      <PublishedSite
-        draft={publishedDraft}
-        nights={await loadPublishedSiteNights(site)}
-        initialStay={parseStayDeepLink(await searchParams)}
-      />
-    )
+    return <PublishedSite draft={publishedDraft} nights={nights} initialStay={parseStayDeepLink(await searchParams)} />
   }
 
   const supabase = createServerClient()

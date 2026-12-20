@@ -3,13 +3,14 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { indexRates, type NightlyRate, type NightlyRates } from '@/lib/landingBuilder/availability/nightlyRates'
+import type { ServerRenderedNights } from '@/lib/landingBuilder/availability/siteAvailability'
 
 export interface AvailabilitySource {
   /** Cache key: changes when the room/site changes. */
   key: string
   load: () => Promise<NightlyRate[] | null>
   /** Rows already loaded on the server, so the first render shows real prices. */
-  initial?: NightlyRate[] | null
+  initial?: ServerRenderedNights | null
 }
 
 const AvailabilitySourceContext = createContext<AvailabilitySource | null>(null)
@@ -39,7 +40,8 @@ export function useNightlyRates(): NightlyRatesState {
     queryKey: ['nightly-rates', source?.key ?? 'none'],
     queryFn: () => source!.load(),
     enabled: source !== null,
-    initialData: source?.initial ?? undefined,
+    initialData: source?.initial?.nights,
+    initialDataUpdatedAt: source?.initial ? Date.parse(source.initial.cachedAt) : undefined,
   })
   const rows = query.data
   const rates = useMemo(() => (rows && rows.length > 0 ? indexRates(rows) : null), [rows])

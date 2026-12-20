@@ -1,6 +1,23 @@
 # AI assistants answering guests and leading them to book
 
-Status: plan, nothing implemented. Last updated 2026-12-20.
+Status: first release (tasks 1, 2, 4, 6) implemented; the rest planned. Last updated 2026-12-20.
+
+## What the first release does
+
+- `structuredData.ts` renders schema.org `LodgingBusiness` JSON-LD on every
+  published site: location, amenities, occupancy, contact, the lowest
+  bookable nightly price and a `ReserveAction` with the deep-link template.
+- `[site]/page.tsx` loads the site's availability on the server (capped at
+  `SERVER_RENDER_AVAILABILITY_TIMEOUT_MS`) and hands it to the widget's query
+  as initial data, so the real "from" price and the priced calendar are in
+  the HTML. On timeout / failure the browser fetch works as before. This
+  replaces the separate "facts block" idea in task 2: no template change.
+- `?checkin=YYYY-MM-DD&checkout=YYYY-MM-DD&guests=N` (`stayDeepLink.ts`)
+  opens the widget on that stay; a stay over a booked night is dropped once
+  availability is known; `guests` is added to the WhatsApp / email inquiry.
+- `{site}.hostly.co.il/robots.txt` and `/sitemap.xml` are served per site
+  (`src/app/[site]/robots.txt`, `src/app/[site]/sitemap.xml`), with the AI
+  crawlers listed explicitly.
 
 ## Goal
 

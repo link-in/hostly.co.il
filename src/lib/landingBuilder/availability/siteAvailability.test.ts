@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CachedAvailability } from '@/lib/availability/cache'
-import { bookingWindow, loadSiteAvailability, type SiteAvailabilityDeps } from './siteAvailability'
+import { bookingWindow, loadSiteAvailability, toServerRenderedNights, type SiteAvailabilityDeps } from './siteAvailability'
 
 const NOW = new Date('2026-10-22T12:00:00Z')
 const room = { userId: 'user-1', roomId: '42' }
@@ -54,5 +54,19 @@ describe('loadSiteAvailability', () => {
 
   it('returns null when there is no data at all', async () => {
     expect(await loadSiteAvailability(room, makeDeps())).toBeNull()
+  })
+})
+
+describe('toServerRenderedNights', () => {
+  it('keeps the rows and their cache time, even when stale', () => {
+    expect(toServerRenderedNights(snapshot('2026-10-21T06:00:00Z', 800))).toEqual({
+      nights: [{ date: '2026-11-01', price: 800, available: expect.any(Boolean), minStay: 1 }],
+      cachedAt: '2026-10-21T06:00:00Z',
+    })
+  })
+
+  it('is null without cached rows', () => {
+    expect(toServerRenderedNights(null)).toBeNull()
+    expect(toServerRenderedNights({ ...snapshot('2026-10-22T11:45:00Z', 800), availability: [] })).toBeNull()
   })
 })

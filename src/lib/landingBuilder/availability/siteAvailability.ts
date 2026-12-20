@@ -39,6 +39,18 @@ const toNightlyRate = (row: AvailabilityRow): NightlyRate => ({
   minStay: Math.max(1, Math.round(row.minStay || 1)),
 })
 
+/** What the server renders a site with; `cachedAt` lets the browser decide whether to refetch. */
+export interface ServerRenderedNights {
+  nights: NightlyRate[]
+  cachedAt: string
+}
+
+/** Any cached rows, even stale ones: the page shows them and the browser refreshes in the background. */
+export function toServerRenderedNights(cache: CachedAvailability | null): ServerRenderedNights | null {
+  if (!cache || cache.availability.length === 0) return null
+  return { nights: cache.availability.map(toNightlyRate), cachedAt: cache.cachedAt }
+}
+
 /** Fresh cache first; otherwise live Beds24 (and re-warm the cache); stale cache as the last resort. */
 export async function loadSiteAvailability(room: SiteRoom, deps: SiteAvailabilityDeps): Promise<NightlyRate[] | null> {
   const now = deps.now?.() ?? new Date()
