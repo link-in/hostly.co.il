@@ -56,6 +56,16 @@ describe('resolvePropertyChannels', () => {
     expect(result.propertyName).toBe('mountain view dafna')
   })
 
+  it('skips the Beds24 name lookup when the caller has no use for the name', async () => {
+    vi.mocked(fetchWithTokenRefresh).mockClear()
+
+    const result = await resolvePropertyChannels({ userId: 'user-1', propertyId: '1001', roomId: '2002', skipPropertyName: true })
+
+    const requested = vi.mocked(fetchWithTokenRefresh).mock.calls.map(([url]) => String(url))
+    expect(requested.some((url) => url.includes('/properties'))).toBe(false)
+    expect(result.propertyName).toBe('נוף הרים בדפנה')
+  })
+
   it('falls back to the display name when Beds24 is unavailable', async () => {
     vi.mocked(fetchWithTokenRefresh).mockResolvedValue(new Response('', { status: 401 }))
     const result = await resolvePropertyChannels({ userId: 'user-1', propertyId: '306559', roomId: '638851' })

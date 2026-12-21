@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The price reader runs a real browser on the server; these packages must
+  // stay outside the bundle, and the browser binary must ship with the route.
+  serverExternalPackages: ['playwright-core', '@sparticuz/chromium'],
+  outputFileTracingIncludes: {
+    '/api/dashboard/price-check/read': ['./node_modules/@sparticuz/chromium/bin/**'],
+  },
   images: {
     unoptimized: false,
     formats: ['image/avif', 'image/webp'],

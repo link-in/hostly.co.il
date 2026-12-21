@@ -1,103 +1,46 @@
+/**
+ * The listing links of a room on each channel.
+ * GET returns them; POST saves them after checking that each one points at a
+ * listing page of its own channel.
+ */
 import { NextRequest, NextResponse } from 'next/server'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth/authOptions'
-import { createServiceRoleClient } from '@/lib/supabase/server'
-import { resolvePropertyChannels } from '@/lib/pricing/resolvePropertyChannels'
+import { z } from 'zod'
+import { describeChannelSettings, loadChannelSettings, saveChannelLinks } from '@/lib/priceCheck/channelSettings'
+import { channelLinksSchema } from '@/lib/priceCheck/channelTargets'
+import { badRequest, requirePriceCheckRoom } from '@/lib/priceCheck/routeAccess'
+import { firstIssueMessage } from '@/lib/priceCheck/stay'
 
 export const dynamic = 'force-dynamic'
-export const revalidate = 0
+
+const DEMO_SETTINGS = describeChannelSettings(
+  { airbnb: '', booking: '', direct: '' },
+  { airbnb: false, booking: false, direct: false },
+)
+const NOT_AUTO_DETECTED = { airbnb: false, booking: false, direct: false }
 
 export async function GET(request: NextRequest) {
-  try {
-    const session = await getServerSession(authOptions)
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+  const access = await requirePriceCheckRoom(request.nextUrl.searchParams.get('roomId') ?? undefined)
+  if (!access.ok) return access.response
 
-    const searchParams = request.nextUrl.searchParams
-    const roomIdOverride = searchParams.get('roomId')
-
-    const propertyId = session.user.propertyId ?? process.env.BEDS24_PROPERTY_ID
-    const roomId = (roomIdOverride ?? session.user.roomId ?? process.env.BEDS24_ROOM_ID)
-      ?.split(',')[0].split(':')[0].trim()
-
-    const userTokens = session.user.beds24Token && session.user.beds24RefreshToken
-      ? { accessToken: session.user.beds24Token, refreshToken: session.user.beds24RefreshToken }
-      : undefined
-
-    const resolved = await resolvePropertyChannels({
-      userId: session.user.id,
-      propertyId,
-      roomId,
-      userTokens,
-      isDemo: Boolean(session.user.isDemo),
-    })
-
-    return NextResponse.json(resolved)
-  } catch (error) {
-    console.error('❌ Error getting channel URLs:', error)
-    return NextResponse.json(
-      { error: 'Failed to resolve channel URLs', message: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    )
-  }
+  if (access.isDemo) return NextResponse.json(DEMO_SETTINGS)
+  return NextResponse.json(await loadChannelSettings(access.room))
 }
 
+const roomIdSchema = z.object({ roomId: z.union([z.string(), z.number()]).optional() })
+
 export async function POST(request: NextRequest) {
-  try {
-    const session = await getServerSession(authOptions)
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+  const body: unknown = await request.json().catch(() => null)
+  const target = roomIdSchema.safeParse(body)
+  if (!target.success) return badRequest('הבקשה אינה תקינה')
 
-    const body = await request.json()
-    const { airbnb, booking, direct, roomId: reqRoomId } = body
+  const access = await requirePriceCheckRoom(target.data.roomId)
+  if (!access.ok) return access.response
+  if (access.isDemo) return NextResponse.json({ error: 'בחשבון ההדגמה אי אפשר לשמור קישורים' }, { status: 403 })
 
-    const roomId = reqRoomId || session.user.roomId?.split(',')[0].split(':')[0].trim() || 'default'
+  const links = channelLinksSchema.safeParse(body)
+  if (!links.success) return badRequest(firstIssueMessage(links.error))
 
-    const supabase = createServiceRoleClient()
-
-    // Fetch existing onboarding_state
-    const { data: userRow } = await supabase
-      .from('users')
-      .select('onboarding_state')
-      .eq('id', session.user.id)
-      .maybeSingle()
-
-    const currentState = (userRow?.onboarding_state as Record<string, any>) || {}
-    const channelUrls = (currentState.channelUrls as Record<string, any>) || {}
-
-    channelUrls[roomId] = {
-      airbnb: (airbnb || '').trim(),
-      booking: (booking || '').trim(),
-      direct: (direct || '').trim(),
-      updatedAt: new Date().toISOString(),
-    }
-
-    const nextState = {
-      ...currentState,
-      channelUrls,
-    }
-
-    const { error: updateError } = await supabase
-      .from('users')
-      .update({ onboarding_state: nextState })
-      .eq('id', session.user.id)
-
-    if (updateError) {
-      console.error('❌ Error updating channel URLs in DB:', updateError)
-      return NextResponse.json({ error: 'Database error' }, { status: 500 })
-    }
-
-    return NextResponse.json({
-      success: true,
-      urls: channelUrls[roomId],
-    })
-  } catch (error) {
-    console.error('❌ Error saving channel URLs:', error)
-    return NextResponse.json(
-      { error: 'Failed to save channel URLs', message: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    )
-  }
+  const saved = await saveChannelLinks(access.room, links.data)
+  if (!saved.ok) return NextResponse.json({ error: 'שמירת הקישורים נכשלה' }, { status: 500 })
+  return NextResponse.json(describeChannelSettings(saved.links, NOT_AUTO_DETECTED))
 }
