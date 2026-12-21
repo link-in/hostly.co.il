@@ -1,174 +1,131 @@
 'use client'
 
-import React from 'react'
-import { Link2, Save, X, Globe, HelpCircle } from 'lucide-react'
-import type { ChannelUrlConfig } from '@/lib/pricing/onlinePriceFetcher'
+import { useState } from 'react'
+import { Link2, X } from 'lucide-react'
+import { Button, Card } from '@/components/ui'
+import type { ChannelLinks } from '@/lib/priceCheck/channelTargets'
+import type { ChannelId, ChannelSettings } from '@/lib/priceCheck/types'
+import { Chip } from './Chip'
 
 interface ChannelUrlSettingsProps {
-  roomId: string
-  urls: ChannelUrlConfig
-  onChange: (urls: ChannelUrlConfig) => void
-  onSave: () => void
+  settings: ChannelSettings
+  isSaving: boolean
+  error: string | null
+  onSave: (links: ChannelLinks) => void
   onClose: () => void
-  open: boolean
-  isAutoDetected?: {
-    airbnb?: boolean
-    booking?: boolean
-    direct?: boolean
-  }
 }
 
-export default function ChannelUrlSettings({
-  roomId,
-  urls,
-  onChange,
-  onSave,
-  onClose,
-  open,
-  isAutoDetected,
-}: ChannelUrlSettingsProps) {
-  if (!open) return null
+interface FieldCopy {
+  label: string
+  placeholder: string
+  help: string
+}
+
+const FIELDS: Record<ChannelId, FieldCopy> = {
+  airbnb: {
+    label: 'Airbnb',
+    placeholder: 'https://www.airbnb.com/rooms/…',
+    help: 'כתובת עמוד הנכס ב-Airbnb, או מספר המודעה.',
+  },
+  booking: {
+    label: 'Booking.com',
+    placeholder: 'https://www.booking.com/hotel/il/….html',
+    help: 'הכתובת המלאה של עמוד הנכס ב-Booking, כפי שהיא מופיעה בדפדפן. שם הנכס לבדו אינו מספיק.',
+  },
+  direct: {
+    label: 'האתר הישיר',
+    placeholder: 'my-place.co.il',
+    help: 'כתובת אתר ההזמנות הישיר של הנכס.',
+  },
+}
+
+const CHANNEL_ORDER: ChannelId[] = ['airbnb', 'booking', 'direct']
+
+interface LinkFieldProps {
+  channel: ChannelId
+  value: string
+  isUsable: boolean
+  isAutoDetected: boolean
+  onChange: (value: string) => void
+}
+
+function LinkField({ channel, value, isUsable, isAutoDetected, onChange }: LinkFieldProps) {
+  const copy = FIELDS[channel]
+  const inputId = `${channel}-url-input`
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label htmlFor={inputId} className="m-0 text-sm font-semibold text-[var(--htxt-1)]">
+          {copy.label}
+        </label>
+        {isAutoDetected ? <Chip tone="neutral">זוהה אוטומטית</Chip> : !isUsable && <Chip tone="warn">חסר קישור</Chip>}
+      </div>
+      <input
+        id={inputId}
+        data-testid={inputId}
+        type="text"
+        inputMode="url"
+        dir="ltr"
+        value={value}
+        placeholder={copy.placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-[var(--hborder)] bg-white px-3 py-2 text-sm! text-[var(--htxt-1)] placeholder:text-slate-400 focus:border-[var(--hb)] focus:outline-none"
+      />
+      <p className="mt-1! mb-0! text-xs text-[var(--htxt-3)]">{copy.help}</p>
+    </div>
+  )
+}
+
+export function ChannelUrlSettings({ settings, isSaving, error, onSave, onClose }: ChannelUrlSettingsProps) {
+  const [links, setLinks] = useState<ChannelLinks>(settings.urls)
+  const setLink = (channel: ChannelId) => (value: string) => setLinks((current) => ({ ...current, [channel]: value }))
 
   return (
-    <div
-      className="card border-0 shadow-sm hostly-dark-card mb-4"
-      data-testid="channel-url-settings-card"
-      dir="rtl"
-      style={{ border: '1px solid var(--hb-200)' }}
-    >
-      <div
-        className="card-header border-0 py-3 px-4 d-flex align-items-center justify-content-between"
-        style={{
-          borderBottom: '1px solid var(--hborder-light)',
-          background: 'var(--hb-50)',
-        }}
-      >
-        <div className="d-flex align-items-center gap-2">
-          <Link2 size={18} style={{ color: 'var(--hb)' }} />
-          <h3 className="mb-0 fw-bold" style={{ color: 'var(--htxt-1)', fontSize: '1rem' }}>
-            הגדרת קישורי ערוצים לנכס {roomId ? `(יחידה ${roomId})` : ''}
-          </h3>
-        </div>
+    <Card shadow className="mb-4">
+      <Card.Header className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-base font-semibold">
+          <Link2 className="size-[18px] text-[var(--hb)]" aria-hidden />
+          קישורי הנכס בערוצים
+        </span>
         <button
           type="button"
           onClick={onClose}
-          className="btn btn-sm btn-light p-1"
-          style={{ borderRadius: '6px' }}
-          aria-label="סגור הגדרות"
+          aria-label="סגירת ההגדרות"
+          className="grid size-8 cursor-pointer place-items-center rounded-lg! border-0 bg-transparent text-[var(--htxt-3)] hover:bg-slate-100"
         >
-          <X size={16} />
+          <X className="size-4" aria-hidden />
         </button>
-      </div>
-
-      <div className="card-body p-3 p-md-4">
-        <p className="text-muted small mb-3">
-          המערכת מזהה אוטומטית את קישורי הנכס מתוך הגדרות Beds24 ואתר ההזמנות שלכם. באפשרותכם לעדכן או לדרוס את הקישור לכל ערוץ כאן.
+      </Card.Header>
+      <Card.Body>
+        <div className="grid gap-4 md:grid-cols-3" data-testid="channel-url-settings-card">
+          {CHANNEL_ORDER.map((channel) => (
+            <LinkField
+              key={channel}
+              channel={channel}
+              value={links[channel]}
+              isUsable={settings.configured[channel]}
+              isAutoDetected={settings.isAutoDetected[channel] && links[channel] === settings.urls[channel]}
+              onChange={setLink(channel)}
+            />
+          ))}
+        </div>
+        <p className="mt-3! mb-0! text-xs text-[var(--htxt-3)]">
+          הקורא פותח רק את עמוד הנכס באתר של הערוץ עצמו, בלי התחברות לחשבון ובלי לשנות שם דבר.
         </p>
-
-        <div className="row g-3">
-          {/* Airbnb */}
-          <div className="col-12 col-md-4">
-            <div className="d-flex align-items-center justify-content-between mb-1.5">
-              <label className="form-label small fw-semibold d-flex align-items-center gap-1.5 mb-0" style={{ color: 'var(--htxt-1)' }}>
-                <img src="/airbnb-logo.png" alt="Airbnb" style={{ width: 18, height: 18, borderRadius: '50%' }} />
-                קישור / מזהה רישום Airbnb
-              </label>
-              {isAutoDetected?.airbnb && (
-                <span className="badge rounded-pill" style={{ background: '#ecfdf5', color: '#047857', fontSize: '0.7rem' }}>
-                  זוהה אוטומטית
-                </span>
-              )}
-            </div>
-            <input
-              type="text"
-              className="form-control"
-              placeholder="לדוגמה: 12345678 או קישור מלא"
-              value={urls.airbnb || ''}
-              onChange={(e) => onChange({ ...urls, airbnb: e.target.value })}
-              style={{ fontSize: '0.88rem' }}
-              data-testid="airbnb-url-input"
-            />
-            <span className="text-muted small mt-1 d-block" style={{ fontSize: '0.75rem' }}>
-              מספר מודעה או כתובת airbnb.com/rooms/...
-            </span>
-          </div>
-
-          {/* Booking.com */}
-          <div className="col-12 col-md-4">
-            <div className="d-flex align-items-center justify-content-between mb-1.5">
-              <label className="form-label small fw-semibold d-flex align-items-center gap-1.5 mb-0" style={{ color: 'var(--htxt-1)' }}>
-                <img src="/booking-logo.png" alt="Booking.com" style={{ width: 18, height: 18, borderRadius: '50%' }} />
-                קישור / סלאג Booking.com
-              </label>
-              {isAutoDetected?.booking && (
-                <span className="badge rounded-pill" style={{ background: '#ecfdf5', color: '#047857', fontSize: '0.7rem' }}>
-                  זוהה אוטומטית
-                </span>
-              )}
-            </div>
-            <input
-              type="text"
-              className="form-control"
-              placeholder="לדוגמה: hotel-name או קישור מלא"
-              value={urls.booking || ''}
-              onChange={(e) => onChange({ ...urls, booking: e.target.value })}
-              style={{ fontSize: '0.88rem' }}
-              data-testid="booking-url-input"
-            />
-            <span className="text-muted small mt-1 d-block" style={{ fontSize: '0.75rem' }}>
-              מזהה מלון או כתובת booking.com/hotel/...
-            </span>
-          </div>
-
-          {/* Direct Website */}
-          <div className="col-12 col-md-4">
-            <div className="d-flex align-items-center justify-content-between mb-1.5">
-              <label className="form-label small fw-semibold d-flex align-items-center gap-1.5 mb-0" style={{ color: 'var(--htxt-1)' }}>
-                <Globe size={18} style={{ color: 'var(--hb)' }} />
-                אתר ישיר / סלאג אתר Hostly
-              </label>
-              {isAutoDetected?.direct && (
-                <span className="badge rounded-pill" style={{ background: '#ecfdf5', color: '#047857', fontSize: '0.7rem' }}>
-                  זוהה אוטומטית
-                </span>
-              )}
-            </div>
-            <input
-              type="text"
-              className="form-control"
-              placeholder="לדוגמה: my-property או קישור מלא"
-              value={urls.direct || ''}
-              onChange={(e) => onChange({ ...urls, direct: e.target.value })}
-              style={{ fontSize: '0.88rem' }}
-              data-testid="direct-url-input"
-            />
-            <span className="text-muted small mt-1 d-block" style={{ fontSize: '0.75rem' }}>
-              כתובת אתר ההזמנות הישיר
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-3 pt-3 d-flex justify-content-end gap-2" style={{ borderTop: '1px solid var(--hborder-light)' }}>
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn btn-sm btn-outline-secondary"
-            style={{ borderRadius: '6px' }}
-          >
-            ביטול
-          </button>
-          <button
-            type="button"
-            onClick={onSave}
-            className="hostly-btn hostly-btn-primary btn-sm d-flex align-items-center gap-1.5"
-            style={{ borderRadius: '6px', padding: '6px 16px' }}
-            data-testid="save-urls-btn"
-          >
-            <Save size={14} />
-            <span>שמור קישורים</span>
-          </button>
-        </div>
-      </div>
-    </div>
+        {error && (
+          <p className="mt-2! mb-0! text-sm text-rose-700" role="alert" data-testid="channel-url-error">
+            {error}
+          </p>
+        )}
+      </Card.Body>
+      <Card.Footer className="justify-end">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          ביטול
+        </Button>
+        <Button type="button" variant="primary" loading={isSaving} onClick={() => onSave(links)} data-testid="save-urls-btn">
+          שמירת הקישורים
+        </Button>
+      </Card.Footer>
+    </Card>
   )
 }

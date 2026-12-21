@@ -45,7 +45,8 @@ export interface BookedNightsQuery {
   roomId: string
   startDate: string
   endDate: string
-  tokens: { accessToken: string; refreshToken: string }
+  /** The user's own tokens; without them the master account tokens are used. */
+  tokens?: { accessToken: string; refreshToken: string }
   userId: string
   /** Prefix for log lines, e.g. `[AvailabilityCache]`. */
   logTag: string

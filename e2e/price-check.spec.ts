@@ -1,348 +1,388 @@
-import { test, expect, type Page, type BrowserContext } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { E2E_DEMO_USER } from './constants'
 import { signInAsUser } from './helpers/session'
 
+/**
+ * The price-check page, with every API mocked: no site and no Beds24 account is
+ * touched. Dates are taken from next month so they are never in the past.
+ */
 const OWNER = { ...E2E_DEMO_USER, isDemo: false }
+const SCREENSHOTS = 'test-results/price-check'
 
-async function setupMocks(page: Page) {
-  await page.route('**/api/dashboard/subscription', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        status: 'active',
-        planId: 'pro',
-        billingCycle: 'monthly',
-        daysRemaining: 30,
-        expiresAt: null,
-      }),
-    })
-  })
+const pad = (value: number) => String(value).padStart(2, '0')
+const iso = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const today = new Date()
+const nextMonthDay = (day: number) => iso(new Date(today.getFullYear(), today.getMonth() + 1, day))
 
-  await page.route('**/api/dashboard/price-check', async (route) => {
-    const postData = route.request().postDataJSON()
-    if (postData?.checkIn === '2026-12-01' || postData?.checkIn === '2027-12-01') {
-      // Simulate unavailable dates
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          available: false,
-          price: 0,
-          currency: 'ILS',
-          nights: 2,
-          pricePerNight: 0,
-          checkIn: postData.checkIn,
-          checkOut: postData.checkOut,
-          numAdult: postData.numAdult,
-          numChild: postData.numChild,
-        }),
-      })
-      return
-    }
+const CHECK_IN = nextMonthDay(10)
+const MIDDLE = nextMonthDay(11)
+const CHECK_OUT = nextMonthDay(12)
+const CLOSED_NIGHT = nextMonthDay(20)
+const AFTER_CLOSED = nextMonthDay(21)
+const NIGHT_PRICE = 700
 
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        available: true,
-        price: 1000,
-        currency: 'ILS',
-        nights: 2,
-        pricePerNight: 500,
-        checkIn: postData?.checkIn || '2026-06-01',
-        checkOut: postData?.checkOut || '2026-06-03',
-        numAdult: postData?.numAdult || 2,
-        numChild: postData?.numChild || 0,
-      }),
-    })
-  })
+type Json = Record<string, unknown>
 
-  await page.route('**/api/dashboard/price-check/channel-urls**', async (route) => {
-    if (route.request().method() === 'POST') {
-      const postData = route.request().postDataJSON()
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: true, urls: postData }),
-      })
-      return
-    }
-
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        urls: {
-          airbnb: '12345',
-          booking: 'demo-hotel',
-          direct: 'demo-site',
-        },
-        propertyName: 'נוף הרים בדפנה',
-        isAutoDetected: { airbnb: true, booking: true, direct: true },
-      }),
-    })
-  })
-
-  await page.route('**/api/dashboard/price-check/online**', async (route) => {
-    const postData = route.request().postDataJSON()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        checkIn: postData?.checkIn || '2026-06-01',
-        checkOut: postData?.checkOut || '2026-06-03',
-        numAdult: postData?.numAdult || 2,
-        numChild: postData?.numChild || 0,
-        nights: 2,
-        basePrice: 1000,
-        channels: [
-          {
-            channelKey: 'airbnb',
-            name: 'Airbnb',
-            url: `https://www.airbnb.com/rooms/12345?check_in=${postData?.checkIn || '2026-06-01'}&check_out=${postData?.checkOut || '2026-06-03'}&adults=2`,
-            status: 'success',
-            statusMessage: 'המחיר נסרק בהצלחה מאתר ההזמנות',
-            hostlyPrice: 1210,
-            beds24Price: 1210,
-            onlinePrice: 1210,
-            currency: 'ILS',
-            diff: 0,
-            diffPercent: 0,
-            matchStatus: 'matched',
-            matchMessage: 'תואם במדויק',
-            fetchedAt: new Date().toISOString(),
-          },
-          {
-            channelKey: 'booking',
-            name: 'Booking.com',
-            url: `https://www.booking.com/hotel/il/demo.html?checkin=${postData?.checkIn || '2026-06-01'}&checkout=${postData?.checkOut || '2026-06-03'}&group_adults=2`,
-            status: 'success',
-            statusMessage: 'המחיר נסרק בהצלחה מאתר ההזמנות',
-            hostlyPrice: 1210,
-            beds24Price: 1210,
-            onlinePrice: 1210,
-            currency: 'ILS',
-            diff: 0,
-            diffPercent: 0,
-            matchStatus: 'matched',
-            matchMessage: 'תואם במדויק',
-            fetchedAt: new Date().toISOString(),
-          },
-          {
-            channelKey: 'direct',
-            name: 'אתר הזמנות ישיר',
-            url: `https://example.com/sites/demo?checkIn=${postData?.checkIn || '2026-06-01'}&checkOut=${postData?.checkOut || '2026-06-03'}&adults=2`,
-            status: 'success',
-            statusMessage: 'המחיר נסרק בהצלחה מאתר ההזמנות הישיר',
-            hostlyPrice: 1000,
-            beds24Price: 1000,
-            onlinePrice: 1000,
-            currency: 'ILS',
-            diff: 0,
-            diffPercent: 0,
-            matchStatus: 'matched',
-            matchMessage: 'תואם במדויק',
-            fetchedAt: new Date().toISOString(),
-          },
-        ],
-      }),
-    })
+function calendarNights() {
+  return Array.from({ length: 120 }, (_, offset) => {
+    const date = iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset))
+    return { date, price: NIGHT_PRICE, available: date !== CLOSED_NIGHT, minStay: 1 }
   })
 }
 
-test.describe('Price Check Page (HOS-30 / HOS-35)', () => {
-  test.beforeEach(async ({ page, context, baseURL }) => {
+function quote(overrides: Json = {}) {
+  return {
+    status: 'bookable',
+    total: 1400,
+    nightlyTotal: 1400,
+    guestSupplement: 0,
+    nights: [
+      { date: CHECK_IN, price: NIGHT_PRICE, available: true, minStay: 1 },
+      { date: MIDDLE, price: NIGHT_PRICE, available: true, minStay: 1 },
+    ],
+    minStay: 1,
+    message: null,
+    checkedAt: new Date().toISOString(),
+    ...overrides,
+  }
+}
+
+function reading(channel: string, overrides: Json = {}) {
+  return {
+    channel,
+    status: 'read',
+    source: channel === 'direct' ? 'site_data' : 'browser',
+    total: 1400,
+    extraCharges: null,
+    priceText: '1,400 ₪',
+    extraText: null,
+    offers: [],
+    message: null,
+    url: `https://example.com/${channel}`,
+    readAt: new Date().toISOString(),
+    durationMs: 4200,
+    ...overrides,
+  }
+}
+
+const NOT_CONFIGURED = {
+  status: 'not_configured',
+  total: null,
+  priceText: null,
+  url: null,
+  durationMs: 0,
+  message: 'לא הוגדר קישור מלא לעמוד הנכס ב-Booking.',
+}
+
+interface Mocks {
+  quote?: Json
+  readings?: Record<string, Json>
+  saveStatus?: number
+}
+
+interface Recorded {
+  reads: Json[]
+  quotes: string[]
+  saves: Json[]
+}
+
+async function setupMocks(page: Page, mocks: Mocks = {}): Promise<Recorded> {
+  const recorded: Recorded = { reads: [], quotes: [], saves: [] }
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+
+  // Registered first, so it only catches what no mock below answers: nothing reaches the real server.
+  await page.route('**/api/dashboard/**', (route) => route.fulfill(json({ error: 'not mocked' }, 404)))
+  await page.route('**/api/dashboard/subscription', (route) =>
+    route.fulfill(json({ status: 'active', planId: 'pro', billingCycle: 'monthly', daysRemaining: 30, expiresAt: null })),
+  )
+  await page.route('**/api/dashboard/room-list', (route) => route.fulfill(json([{ id: OWNER.roomId, name: 'היחידה' }])))
+  await page.route('**/api/dashboard/price-check/calendar**', (route) => route.fulfill(json({ nights: calendarNights() })))
+  await page.route('**/api/dashboard/price-check/quote**', (route) => {
+    recorded.quotes.push(new URL(route.request().url()).search)
+    return route.fulfill(json(mocks.quote ?? quote()))
+  })
+  await page.route('**/api/dashboard/price-check/read', (route) => {
+    const body = route.request().postDataJSON() as Json
+    recorded.reads.push(body)
+    const channel = String(body.channel)
+    return route.fulfill(json(reading(channel, mocks.readings?.[channel])))
+  })
+  await page.route('**/api/dashboard/price-check/channel-urls**', (route) => {
+    const settings = {
+      urls: { airbnb: '1234567890', booking: '', direct: 'my-place' },
+      isAutoDetected: { airbnb: true, booking: false, direct: true },
+      configured: { airbnb: true, booking: false, direct: true },
+    }
+    if (route.request().method() !== 'POST') return route.fulfill(json(settings))
+
+    const body = route.request().postDataJSON() as Json
+    recorded.saves.push(body)
+    if (mocks.saveStatus && mocks.saveStatus !== 200) {
+      return route.fulfill(json({ error: 'הקישור ל-Booking אינו כתובת של עמוד נכס.' }, mocks.saveStatus))
+    }
+    return route.fulfill(
+      json({
+        urls: { airbnb: body.airbnb, booking: body.booking, direct: body.direct },
+        isAutoDetected: { airbnb: false, booking: false, direct: false },
+        configured: { airbnb: true, booking: true, direct: true },
+      }),
+    )
+  })
+  return recorded
+}
+
+/** Waits until the calendar shows prices; `pricedDay` is a day of the month the calendar opens on. */
+async function openPage(page: Page, query = '', pricedDay = iso(today)) {
+  await page.goto(`/dashboard/price-check${query}`)
+  // The first request to a freshly started server can take a while.
+  await expect(page.getByRole('heading', { name: 'בדיקת מחירים ברשת' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId(`stay-day-${pricedDay}`)).toContainText(String(NIGHT_PRICE))
+}
+
+async function pickStay(page: Page, checkIn = CHECK_IN, checkOut = CHECK_OUT) {
+  await page.getByTestId(`stay-day-${checkIn}`).click()
+  await page.getByTestId(`stay-day-${checkOut}`).click()
+}
+
+async function runCheck(page: Page) {
+  await pickStay(page)
+  await page.getByTestId('price-check-submit-btn').click()
+  await expect(page.getByTestId('price-check-results')).toBeVisible()
+}
+
+test.describe('Price check page', () => {
+  test.beforeEach(async ({ context, baseURL }) => {
     await signInAsUser(context, baseURL!, OWNER)
+  })
+
+  test('shows a two-month calendar with the nightly price under each day', async ({ page }) => {
     await setupMocks(page)
-    await page.goto('/dashboard/price-check')
-    await expect(page.getByRole('heading', { name: 'בדיקת מחיר וזמינות' })).toBeVisible()
-  })
+    await openPage(page)
 
-  test('renders page with clean Hostly design system layout and page header', async ({ page }) => {
     await expect(page.getByTestId('price-check-page')).toBeVisible()
-    await expect(page.getByTestId('price-check-form-card')).toBeVisible()
+    await expect(page.getByTestId(`stay-month-${iso(today).slice(0, 7)}`)).toBeVisible()
+    await expect(page.getByTestId(`stay-month-${CHECK_IN.slice(0, 7)}`)).toBeVisible()
+    await expect(page.getByTestId(`stay-day-${CHECK_IN}`)).toContainText(String(NIGHT_PRICE))
+    await expect(page.getByTestId(`stay-day-${CLOSED_NIGHT}`)).toContainText('סגור')
+    await expect(page.getByTestId('stay-calendar-prev')).toBeDisabled()
 
-    // No old purple background gradients on the page shell
-    const mainBg = await page.getByTestId('price-check-page').evaluate((el) => {
-      return window.getComputedStyle(el).backgroundImage
+    // Nothing is checked before dates are chosen.
+    await expect(page.getByTestId('price-check-submit-btn')).toBeDisabled()
+    await expect(page.getByTestId('price-check-results')).toHaveCount(0)
+
+    await page.screenshot({ path: `${SCREENSHOTS}/calendar.png`, fullPage: true })
+  })
+
+  test('chooses a stay by clicking the check-in and the check-out day', async ({ page }) => {
+    await setupMocks(page)
+    await openPage(page)
+
+    await page.getByTestId(`stay-day-${CHECK_IN}`).click()
+    await expect(page.getByTestId(`stay-day-${CHECK_IN}`)).toHaveAttribute('data-role', 'check_in')
+    await expect(page.getByTestId('price-check-submit-btn')).toBeDisabled()
+
+    // The stay is previewed under the pointer before the second click.
+    await page.getByTestId(`stay-day-${CHECK_OUT}`).hover()
+    await expect(page.getByTestId(`stay-day-${MIDDLE}`)).toHaveAttribute('data-role', 'preview')
+
+    await page.getByTestId(`stay-day-${CHECK_OUT}`).click()
+    await expect(page.getByTestId(`stay-day-${MIDDLE}`)).toHaveAttribute('data-role', 'in_stay')
+    await expect(page.getByTestId(`stay-day-${CHECK_OUT}`)).toHaveAttribute('data-role', 'check_out')
+    await expect(page.getByTestId('stay-outline')).toContainText('2 לילות')
+    await expect(page.getByTestId('stay-outline')).toContainText('1,400')
+    await expect(page.getByTestId('price-check-submit-btn')).toBeEnabled()
+
+    await page.getByTestId('stay-clear').click()
+    await expect(page.getByTestId(`stay-day-${CHECK_IN}`)).toHaveAttribute('data-role', 'idle')
+    await expect(page.getByTestId('price-check-submit-btn')).toBeDisabled()
+  })
+
+  test('warns about a closed night in the stay, and still lets it be checked', async ({ page }) => {
+    await setupMocks(page)
+    await openPage(page)
+
+    await pickStay(page, CLOSED_NIGHT, AFTER_CLOSED)
+
+    await expect(page.getByTestId('stay-notes')).toContainText('לילה סגור או תפוס')
+    await expect(page.getByTestId('price-check-submit-btn')).toBeEnabled()
+  })
+
+  test('changes the number of guests with the steppers', async ({ page }) => {
+    const recorded = await setupMocks(page)
+    await openPage(page)
+
+    await expect(page.getByTestId('adults-input')).toHaveValue('2')
+    await page.getByTestId('adults-increment').click()
+    await expect(page.getByTestId('adults-input')).toHaveValue('3')
+    await expect(page.getByTestId('children-decrement')).toBeDisabled()
+    await page.getByTestId('children-increment').click()
+
+    await runCheck(page)
+
+    await expect(page.getByTestId('beds24-total')).toBeVisible()
+    expect(recorded.quotes[0]).toContain('adults=3')
+    expect(recorded.quotes[0]).toContain('children=1')
+    expect(recorded.reads.every((body) => body.adults === 3 && body.children === 1)).toBe(true)
+  })
+
+  test('reads every channel and reports a full match', async ({ page }) => {
+    const recorded = await setupMocks(page)
+    await openPage(page)
+    await runCheck(page)
+
+    await expect(page.getByTestId('beds24-total')).toContainText('1,400')
+    for (const channel of ['airbnb', 'booking', 'direct']) {
+      await expect(page.getByTestId(`channel-card-${channel}`)).toHaveAttribute('data-status', 'read')
+      await expect(page.getByTestId(`channel-total-${channel}`)).toContainText('1,400')
+      await expect(page.getByTestId(`channel-verdict-${channel}`)).toHaveAttribute('data-verdict', 'match')
+    }
+    await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'good')
+    await expect(page.getByTestId('channel-link-airbnb')).toHaveAttribute('href', 'https://example.com/airbnb')
+
+    // The page asks for a channel and a stay only; it never sends an address to open.
+    expect(recorded.reads.map((body) => body.channel).sort()).toEqual(['airbnb', 'booking', 'direct'])
+    const allowedKeys = ['adults', 'channel', 'checkIn', 'checkOut', 'children', 'roomId']
+    for (const body of recorded.reads) {
+      expect(Object.keys(body).filter((key) => !allowedKeys.includes(key))).toEqual([])
+      expect(body).toMatchObject({ checkIn: CHECK_IN, checkOut: CHECK_OUT, adults: 2, children: 0, roomId: OWNER.roomId })
+    }
+
+    await page.screenshot({ path: `${SCREENSHOTS}/results-match.png`, fullPage: true })
+  })
+
+  test('flags a site whose price differs from Beds24', async ({ page }) => {
+    await setupMocks(page, {
+      readings: {
+        airbnb: { total: 1694, priceText: '1,694 ₪' },
+        booking: { total: 1400, extraCharges: 252, extraText: '+252 ₪ מסים וחיובים' },
+      },
     })
-    expect(mainBg).toBe('none')
+    await openPage(page)
+    await runCheck(page)
 
-    // Dates inputs exist
-    await expect(page.getByTestId('check-in-input')).toBeVisible()
-    await expect(page.getByTestId('check-out-input')).toBeVisible()
+    const airbnbVerdict = page.getByTestId('channel-verdict-airbnb')
+    await expect(airbnbVerdict).toHaveAttribute('data-verdict', 'site_higher')
+    await expect(airbnbVerdict).toContainText('294')
+    await expect(airbnbVerdict).toContainText('21%')
+    await expect(page.getByTestId('channel-verdict-booking')).toHaveAttribute('data-verdict', 'match')
+    await expect(page.getByTestId('channel-extra-booking')).toContainText('252')
+    await expect(page.getByTestId('channel-extra-booking')).toContainText('1,652')
+    await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'bad')
 
-    // Number stepper fields exist
-    await expect(page.getByTestId('adults-input')).toBeVisible()
-    await expect(page.getByTestId('adults-decrement')).toBeVisible()
-    await expect(page.getByTestId('adults-increment')).toBeVisible()
-
-    await expect(page.getByTestId('children-input')).toBeVisible()
-    await expect(page.getByTestId('children-decrement')).toBeVisible()
-    await expect(page.getByTestId('children-increment')).toBeVisible()
-
-    await page.screenshot({ path: '/opt/cursor/artifacts/price_check_form.png', fullPage: true })
+    await page.screenshot({ path: `${SCREENSHOTS}/results-mismatch.png`, fullPage: true })
   })
 
-  test('number stepper handles increment, decrement, and direct typing', async ({ page }) => {
-    const adultsInput = page.getByTestId('adults-input')
-    const adultsInc = page.getByTestId('adults-increment')
-    const adultsDec = page.getByTestId('adults-decrement')
+  test('flags a site that sells a stay Beds24 has closed', async ({ page }) => {
+    await setupMocks(page, {
+      quote: quote({ status: 'closed', total: null, message: 'יש לילה סגור או תפוס בשהייה.' }),
+      readings: {
+        airbnb: { total: 1400 },
+        booking: { status: 'unavailable', total: null, priceText: null, message: 'האתר אינו מציע את התאריכים האלה.' },
+        direct: { status: 'unavailable', total: null, priceText: null },
+      },
+    })
+    await openPage(page)
+    await runCheck(page)
 
-    // Starts at 2
-    await expect(adultsInput).toHaveValue('2')
-
-    // Increment to 3
-    await adultsInc.click()
-    await expect(adultsInput).toHaveValue('3')
-
-    // Decrement to 2
-    await adultsDec.click()
-    await expect(adultsInput).toHaveValue('2')
-
-    // Direct typing
-    await adultsInput.click()
-    await adultsInput.fill('')
-    await adultsInput.fill('4')
-    await adultsInput.blur()
-    await expect(adultsInput).toHaveValue('4')
-
-    // Children cannot decrement below 0
-    const childrenInput = page.getByTestId('children-input')
-    const childrenDec = page.getByTestId('children-decrement')
-    await expect(childrenInput).toHaveValue('0')
-    await expect(childrenDec).toBeDisabled()
+    await expect(page.getByTestId('beds24-status')).toBeVisible()
+    await expect(page.getByTestId('channel-verdict-airbnb')).toHaveAttribute('data-verdict', 'site_open')
+    await expect(page.getByTestId('channel-verdict-booking')).toHaveAttribute('data-verdict', 'both_closed')
+    await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'bad')
   })
 
-  test('submits price check and renders available results with channel comparison (1.21 multiplier)', async ({
-    page,
-  }) => {
-    const submitBtn = page.getByTestId('price-check-submit-btn')
-    await submitBtn.click()
+  test('shows no price for a site that was not read, and does not call the run a match', async ({ page }) => {
+    await setupMocks(page, {
+      readings: {
+        airbnb: { status: 'blocked', total: null, priceText: null, message: 'האתר חסם את הקריאה.' },
+        booking: NOT_CONFIGURED,
+      },
+    })
+    await openPage(page)
+    await runCheck(page)
 
-    // Results card becomes visible
-    await expect(page.getByTestId('price-check-result-available')).toBeVisible()
-    await expect(page.getByTestId('availability-badge-success')).toContainText('זמין להזמנה')
-    await expect(page.getByTestId('result-total-price')).toContainText('1,000')
+    await expect(page.getByTestId('channel-card-airbnb')).toHaveAttribute('data-status', 'blocked')
+    await expect(page.getByTestId('channel-total-airbnb')).toHaveText('—')
+    await expect(page.getByTestId('channel-verdict-airbnb')).toHaveCount(0)
+    await expect(page.getByTestId('channel-card-booking')).toHaveAttribute('data-status', 'not_configured')
+    await expect(page.getByTestId('channel-verdict-direct')).toHaveAttribute('data-verdict', 'match')
+    await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'warn')
 
-    // Channel prices: Airbnb and Booking use 1.21 multiplier (1210 ILS)
-    const airbnbCard = page.getByTestId('channel-airbnb')
-    await expect(airbnbCard).toBeVisible()
-    await expect(airbnbCard).toContainText('Airbnb')
-    await expect(airbnbCard).toContainText('+21%')
-    await expect(airbnbCard).toContainText('1,210')
-
-    const bookingCard = page.getByTestId('channel-booking')
-    await expect(bookingCard).toBeVisible()
-    await expect(bookingCard).toContainText('Booking.com')
-    await expect(bookingCard).toContainText('+21%')
-    await expect(bookingCard).toContainText('1,210')
-
-    const directCard = page.getByTestId('channel-direct')
-    await expect(directCard).toBeVisible()
-    await expect(directCard).toContainText('הזמנה ישירה')
-    await expect(directCard).toContainText('1,000')
-
-    await page.screenshot({ path: '/opt/cursor/artifacts/price_check_results_available.png', fullPage: true })
-  })
-
-  test('renders multi-channel online comparison table with Hostly, Beds24, and Online prices (HOS-35)', async ({
-    page,
-  }) => {
-    const submitBtn = page.getByTestId('price-check-submit-btn')
-    await submitBtn.click()
-
-    // Comparison table becomes visible
-    await expect(page.getByTestId('price-comparison-table-card')).toBeVisible()
-    await expect(page.getByTestId('price-comparison-table')).toBeVisible()
-
-    // Rows for all 3 channels
-    await expect(page.getByTestId('table-row-airbnb')).toBeVisible()
-    await expect(page.getByTestId('table-row-booking')).toBeVisible()
-    await expect(page.getByTestId('table-row-direct')).toBeVisible()
-
-    // Hostly, Beds24 and Online price columns
-    await expect(page.getByTestId('hostly-price-airbnb')).toContainText('1,210')
-    await expect(page.getByTestId('beds24-price-airbnb')).toContainText('1,210')
-    await expect(page.getByTestId('online-price-airbnb')).toContainText('1,210')
-
-    await expect(page.getByTestId('hostly-price-booking')).toContainText('1,210')
-    await expect(page.getByTestId('beds24-price-booking')).toContainText('1,210')
-    await expect(page.getByTestId('online-price-booking')).toContainText('1,210')
-
-    await expect(page.getByTestId('hostly-price-direct')).toContainText('1,000')
-    await expect(page.getByTestId('beds24-price-direct')).toContainText('1,000')
-    await expect(page.getByTestId('online-price-direct')).toContainText('1,000')
-
-    // Match badges indicate exact match
-    await expect(page.getByTestId('table-row-airbnb').getByTestId('match-badge-airbnb')).toContainText('תואם במדויק')
-    await expect(page.getByTestId('table-row-booking').getByTestId('match-badge-booking')).toContainText('תואם במדויק')
-    await expect(page.getByTestId('table-row-direct').getByTestId('match-badge-direct')).toContainText('תואם במדויק')
-
-    // Direct surf buttons are populated with parameterized URLs
-    const airbnbLink = page.getByTestId('direct-link-airbnb')
-    await expect(airbnbLink).toBeVisible()
-    await expect(airbnbLink).toHaveAttribute('href', /check_in=/)
-
-    const bookingLink = page.getByTestId('direct-link-booking')
-    await expect(bookingLink).toBeVisible()
-    await expect(bookingLink).toHaveAttribute('href', /checkin=/)
-
-    await page.screenshot({ path: '/opt/cursor/artifacts/price_check_comparison_table.png', fullPage: true })
-  })
-
-  test('allows configuring channel URLs and saving them', async ({ page }) => {
-    // Open settings
-    const settingsBtn = page.getByRole('button', { name: /הגדרת קישורי ערוצים/ })
-    await settingsBtn.click()
-
+    // A channel without a link leads to the settings panel.
+    await page.getByTestId('channel-configure-booking').click()
     await expect(page.getByTestId('channel-url-settings-card')).toBeVisible()
+  })
 
-    // Inputs exist
-    const airbnbInput = page.getByTestId('airbnb-url-input')
-    const bookingInput = page.getByTestId('booking-url-input')
-    const directInput = page.getByTestId('direct-url-input')
+  test('re-reads a single channel on request', async ({ page }) => {
+    const recorded = await setupMocks(page)
+    await openPage(page)
+    await runCheck(page)
+    await expect(page.getByTestId('channel-card-airbnb')).toHaveAttribute('data-status', 'read')
+    const readsBefore = recorded.reads.length
 
-    await airbnbInput.fill('99887766')
-    await bookingInput.fill('my-hotel-slug')
-    await directInput.fill('my-direct-slug')
+    await page.getByTestId('channel-reread-airbnb').click()
 
-    // Save
+    await expect.poll(() => recorded.reads.length).toBe(readsBefore + 1)
+    expect(recorded.reads.at(-1)?.channel).toBe('airbnb')
+  })
+
+  test('runs at once when opened from the price calendar link', async ({ page }) => {
+    const recorded = await setupMocks(page)
+    // The calendar opens on the month of the stay, not on the current month.
+    await openPage(page, `?checkIn=${CHECK_IN}&checkOut=${CHECK_OUT}&auto=true`, MIDDLE)
+
+    await expect(page.getByTestId('price-check-results')).toBeVisible()
+    await expect(page.getByTestId(`stay-day-${CHECK_IN}`)).toHaveAttribute('data-role', 'check_in')
+    await expect(page.getByTestId('beds24-total')).toContainText('1,400')
+    expect(recorded.quotes[0]).toContain(`checkIn=${CHECK_IN}`)
+  })
+
+  test('saves the channel links from the settings panel', async ({ page }) => {
+    const recorded = await setupMocks(page)
+    await openPage(page)
+
+    await page.getByTestId('channel-settings-toggle').click()
+    await expect(page.getByTestId('airbnb-url-input')).toHaveValue('1234567890')
+    await page.getByTestId('booking-url-input').fill('https://www.booking.com/hotel/il/some-place.he.html')
     await page.getByTestId('save-urls-btn').click()
 
-    // Settings card closes on save
-    await expect(page.getByTestId('channel-url-settings-card')).not.toBeVisible()
+    await expect(page.getByTestId('channel-url-settings-card')).toHaveCount(0)
+    expect(recorded.saves).toHaveLength(1)
+    expect(recorded.saves[0]).toMatchObject({
+      airbnb: '1234567890',
+      booking: 'https://www.booking.com/hotel/il/some-place.he.html',
+      direct: 'my-place',
+    })
   })
 
-  test('renders mobile comparison cards on mobile viewport (HOS-35)', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 })
-    const submitBtn = page.getByTestId('price-check-submit-btn')
-    await submitBtn.click()
+  test('keeps the settings panel open and shows the reason when a link is refused', async ({ page }) => {
+    await setupMocks(page, { saveStatus: 400 })
+    await openPage(page)
 
-    await expect(page.getByTestId('price-comparison-table-card')).toBeVisible()
-    await expect(page.getByTestId('price-comparison-mobile-cards')).toBeVisible()
-    await expect(page.getByTestId('mobile-card-airbnb')).toBeVisible()
-    await expect(page.getByTestId('mobile-card-booking')).toBeVisible()
-    await expect(page.getByTestId('mobile-card-direct')).toBeVisible()
-    await expect(page.getByTestId('mobile-direct-link-airbnb')).toBeVisible()
+    await page.getByTestId('channel-settings-toggle').click()
+    await page.getByTestId('booking-url-input').fill('some-place')
+    await page.getByTestId('save-urls-btn').click()
 
-    await page.screenshot({ path: '/opt/cursor/artifacts/price_check_mobile_cards.png', fullPage: true })
+    await expect(page.getByTestId('channel-url-error')).toContainText('Booking')
+    await expect(page.getByTestId('channel-url-settings-card')).toBeVisible()
   })
 
-  test('displays clean unavailable warning state when dates are blocked', async ({ page }) => {
-    const checkInInput = page.getByTestId('check-in-input')
-    const checkOutInput = page.getByTestId('check-out-input')
+  test('works on a phone: one month at a time, results stacked', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 740 })
+    await setupMocks(page)
+    await openPage(page)
 
-    await checkInInput.fill('2027-12-01')
-    await checkOutInput.fill('2027-12-03')
+    await expect(page.getByTestId(`stay-month-${CHECK_IN.slice(0, 7)}`)).toBeHidden()
+    await page.getByTestId('stay-calendar-next').click()
+    await expect(page.getByTestId(`stay-month-${CHECK_IN.slice(0, 7)}`).first()).toBeVisible()
 
-    const submitBtn = page.getByTestId('price-check-submit-btn')
-    await submitBtn.click()
+    await pickStay(page)
+    await page.getByTestId('price-check-submit-btn').click()
 
-    await expect(page.getByTestId('price-check-result-unavailable')).toBeVisible()
-    await expect(page.getByTestId('price-check-result-unavailable')).toContainText('התאריכים אינם זמינים')
+    await expect(page.getByTestId('channel-verdict-airbnb')).toHaveAttribute('data-verdict', 'match')
+    await expect(page.getByTestId('channel-card-direct')).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
 
-    await page.screenshot({ path: '/opt/cursor/artifacts/price_check_results_unavailable.png', fullPage: true })
+    await page.screenshot({ path: `${SCREENSHOTS}/mobile.png`, fullPage: true })
   })
 })

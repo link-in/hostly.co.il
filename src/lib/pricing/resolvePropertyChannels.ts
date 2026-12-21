@@ -1,9 +1,14 @@
 import { createServiceRoleClient } from '@/lib/supabase/server'
 import { fetchWithTokenRefresh } from '@/lib/beds24/tokenManager'
-import type { ChannelUrlConfig } from './onlinePriceFetcher'
 
 const DEFAULT_BASE_URL = '[REDACTED]'
 const getBaseUrl = () => process.env.BEDS24_API_BASE_URL ?? DEFAULT_BASE_URL
+
+export interface ChannelUrlConfig {
+  airbnb?: string
+  booking?: string
+  direct?: string
+}
 
 export interface ResolvedPropertyChannels {
   urls: ChannelUrlConfig
@@ -21,6 +26,8 @@ export interface ResolveOptions {
   roomId?: string
   userTokens?: { accessToken: string; refreshToken: string }
   isDemo?: boolean
+  /** Skip the Beds24 property-name lookup when the caller has no use for the name. */
+  skipPropertyName?: boolean
 }
 
 /**
@@ -34,7 +41,7 @@ export interface ResolveOptions {
 export async function resolvePropertyChannels(
   options: ResolveOptions
 ): Promise<ResolvedPropertyChannels> {
-  const { userId, propertyId, roomId, userTokens, isDemo } = options
+  const { userId, propertyId, roomId, userTokens, isDemo, skipPropertyName } = options
 
   const resolvedUrls: ChannelUrlConfig = {
     airbnb: '',
@@ -131,7 +138,7 @@ export async function resolvePropertyChannels(
   if (propertyId) {
     // Sequential so an expired token is refreshed once, not by two concurrent calls.
     const listingId = resolvedUrls.airbnb ? null : await fetchAirbnbListingId(propertyId, roomId, userTokens, userId)
-    const beds24Name = await fetchBeds24PropertyName(propertyId, userTokens, userId)
+    const beds24Name = skipPropertyName ? '' : await fetchBeds24PropertyName(propertyId, userTokens, userId)
     if (listingId) {
       resolvedUrls.airbnb = listingId
       isAutoDetected.airbnb = true
