@@ -5,7 +5,11 @@ const nextConfig: NextConfig = {
   // stay outside the bundle, and the browser binary must ship with the route.
   serverExternalPackages: ['playwright-core', '@sparticuz/chromium'],
   outputFileTracingIncludes: {
-    '/api/dashboard/price-check/read': ['./node_modules/@sparticuz/chromium/bin/**'],
+    '/api/dashboard/price-check/read': [
+      './node_modules/@sparticuz/chromium/bin/**',
+      // Read by playwright-core through a computed path, which the build does not detect.
+      './node_modules/playwright-core/browsers.json',
+    ],
   },
   images: {
     unoptimized: false,
