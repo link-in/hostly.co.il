@@ -9,7 +9,7 @@ import {
   formatShekels,
   READ_STATUS_LABELS,
   READ_STATUS_TONES,
-  SOURCE_LABELS,
+  sourceLabel,
   verdictLabel,
   verdictTone,
 } from '@/lib/priceCheck/client/presentation'
@@ -120,7 +120,7 @@ function ReadingFooter({ state }: { state: ChannelReadingState }) {
     <Card.Footer className="flex-wrap justify-between text-xs text-[var(--htxt-3)]">
       <span>
         {reading
-          ? `${SOURCE_LABELS[reading.source]} · ${formatClock(reading.readAt)}${reading.durationMs >= 1000 ? ` · ${Math.round(reading.durationMs / 1000)} שניות` : ''}`
+          ? `${sourceLabel(reading)} · ${formatClock(reading.readAt)}${reading.durationMs >= 1000 ? ` · ${Math.round(reading.durationMs / 1000)} שניות` : ''}`
           : '\u00a0'}
       </span>
       <span className="flex items-center gap-3">

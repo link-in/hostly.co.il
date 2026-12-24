@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatClock, formatDay, formatShekels, guestsLabel, nightsLabel, runHeadline, verdictLabel, verdictTone } from './presentation'
+import { formatClock, formatDay, formatShekels, guestsLabel, nightsLabel, runHeadline, sourceLabel, verdictLabel, verdictTone } from './presentation'
 
 /** Intl adds direction marks and a non-breaking space; the digits and the sign are what matter. */
 const plain = (text: string) => text.replace(/[\u200e\u200f\u00a0\s]/g, '')
@@ -75,6 +75,17 @@ describe('runHeadline', () => {
 
   it('says so when nothing could be compared', () => {
     expect(runHeadline({ mismatches: 0, agreements: 0, unknown: 3 }, false).tone).toBe('warn')
+  })
+})
+
+describe('sourceLabel', () => {
+  it('says the price was read from the site only when the site was read', () => {
+    expect(sourceLabel({ source: 'browser', status: 'read' })).toContain('נקרא מעמוד הנכס')
+    expect(sourceLabel({ source: 'browser', status: 'unavailable' })).toContain('נקרא מעמוד הנכס')
+  })
+
+  it.each(['failed', 'blocked', 'not_configured'] as const)('says the site was not read when the status is %s', (status) => {
+    expect(sourceLabel({ source: 'browser', status })).toBe('לא נקרא מהאתר')
   })
 })
 
