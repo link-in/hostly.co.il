@@ -5,7 +5,7 @@
  * when those match the stay that was asked for and the amount is in shekels.
  */
 import { AMOUNT_PATTERN, cleanSiteText, mentionsForeignCurrency, parseAmount } from '../money'
-import { totalGuests, type StayQuery } from '../stay'
+import { stayNights, totalGuests, type StayQuery } from '../stay'
 import type { SiteParse } from './siteParse'
 
 const TOTAL_PATTERNS = [
@@ -14,6 +14,13 @@ const TOTAL_PATTERNS = [
   new RegExp(String.raw`₪\s*(${AMOUNT_PATTERN})\s*total`, 'i'),
   new RegExp(String.raw`(${AMOUNT_PATTERN})\s*₪\s*total`, 'i'),
 ]
+/** Visitors from some countries see "1,400 ₪ for 2 nights" instead of the word "total". */
+const FOR_NIGHTS = String.raw`(?:ל\s*[-־–]?|עבור|for)\s*(\d+)\s*(?:לילות|nights)`
+const NIGHTS_PATTERNS = [
+  new RegExp(String.raw`(${AMOUNT_PATTERN})\s*₪\s*${FOR_NIGHTS}`, 'i'),
+  new RegExp(String.raw`₪\s*(${AMOUNT_PATTERN})\s*${FOR_NIGHTS}`, 'i'),
+]
+const EXCERPT_LENGTH = 160
 const SHOWN_DATE = String.raw`(\d{1,2})\.(\d{1,2})\.(\d{4})`
 const CHECK_IN = new RegExp(String.raw`צ'ק-אין\s*${SHOWN_DATE}`)
 const CHECK_OUT = new RegExp(String.raw`צ'ק-אאוט\s*${SHOWN_DATE}`)
@@ -44,14 +51,27 @@ function stayMismatch(text: string, stay: StayQuery): string | null {
   return null
 }
 
-function readTotal(text: string): { total: number; priceText: string } | null {
-  for (const pattern of TOTAL_PATTERNS) {
+interface ShownTotal {
+  total: number
+  priceText: string
+}
+
+function firstAmount(text: string, patterns: readonly RegExp[], accepts: (match: RegExpExecArray) => boolean): ShownTotal | null {
+  for (const pattern of patterns) {
     const match = pattern.exec(text)
-    const total = match ? parseAmount(match[1]) : null
+    const total = match && accepts(match) ? parseAmount(match[1]) : null
     if (match && total !== null) return { total, priceText: match[0] }
   }
   return null
 }
+
+/** The amount marked as the total, or the amount given for exactly the nights that were asked for. */
+function readTotal(text: string, stay: StayQuery): ShownTotal | null {
+  const nights = stayNights(stay).length
+  return firstAmount(text, TOTAL_PATTERNS, () => true) ?? firstAmount(text, NIGHTS_PATTERNS, (match) => Number(match[2]) === nights)
+}
+
+const excerpt = (text: string): string => (text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text)
 
 export function parseAirbnbBookingBox(rawText: string | null | undefined, stay: StayQuery): SiteParse {
   const text = cleanSiteText(rawText)
@@ -60,7 +80,7 @@ export function parseAirbnbBookingBox(rawText: string | null | undefined, stay: 
   const mismatch = stayMismatch(text, stay)
   if (mismatch) return failed(mismatch)
 
-  const price = readTotal(text)
+  const price = readTotal(text, stay)
   if (price) return { status: 'read', total: price.total, priceText: price.priceText, message: null }
 
   const minStay = MIN_STAY.exec(text)
@@ -68,5 +88,5 @@ export function parseAirbnbBookingBox(rawText: string | null | undefined, stay: 
   if (DATES_TAKEN.test(text)) return unavailable('Airbnb: התאריכים האלה לא זמינים.')
   if (mentionsForeignCurrency(text)) return failed('Airbnb הציג מחיר במטבע שאינו שקל, ולכן המחיר לא נלקח.')
   if (NO_PRICE_YET.test(text)) return unavailable('Airbnb לא הציג מחיר לתאריכים האלה.')
-  return failed('לא זוהה מחיר באזור ההזמנה של Airbnb.')
+  return failed(`לא זוהה מחיר באזור ההזמנה של Airbnb. האתר הציג: "${excerpt(text)}"`)
 }

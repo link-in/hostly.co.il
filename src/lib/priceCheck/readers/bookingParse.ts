@@ -7,6 +7,7 @@
 import { cleanSiteText, mentionsForeignCurrency, parseAmount, parseShekels } from '../money'
 import { totalGuests, type StayQuery } from '../stay'
 import type { ChannelOffer } from '../types'
+import { addVat } from '../vat'
 import type { SiteParse } from './siteParse'
 
 export interface BookingRowSnapshot {
@@ -27,6 +28,8 @@ export interface BookingRowSnapshot {
 export interface BookingPageSnapshot {
   finalUrl: string
   rows: BookingRowSnapshot[]
+  /** The country Booking priced the page for ("il", "us"), as the page itself states it. */
+  guestCountry: string | null
   /** Booking's "no availability" notice, when shown. */
   noAvailabilityText: string | null
   /** The page never got past the site's visitor check. */
@@ -57,6 +60,21 @@ function excludedCharges(row: BookingRowSnapshot): number | null {
   const fromAttribute = row.excludedCharges ? parseAmount(row.excludedCharges.trim()) : null
   if (fromAttribute !== null && fromAttribute > 0) return fromAttribute
   return parseShekels(row.taxes)
+}
+
+const ISRAELI_PROPERTY = /\/hotel\/il\//
+const TAXES_INCLUDED = /^כולל/
+
+/**
+ * Booking prices an Israeli property without VAT for a visitor from abroad, and
+ * does not say so next to the price. Nothing is added when the visitor is in
+ * Israel or unknown, or when the site itself accounts for the taxes.
+ */
+function priceWithVat({ row, price }: PricedRow, page: BookingPageSnapshot): number | null {
+  const isForeignVisitor = page.guestCountry !== null && page.guestCountry !== 'il'
+  if (!isForeignVisitor || !ISRAELI_PROPERTY.test(page.finalUrl)) return null
+  if (TAXES_INCLUDED.test(cleanSiteText(row.taxes)) || excludedCharges(row) !== null) return null
+  return addVat(price)
 }
 
 /** Booking's occupancy text carries a literal "<br>" and a leading "+" before the children. */
@@ -121,6 +139,7 @@ export function parseBookingPage(snapshot: BookingPageSnapshot, stay: StayQuery)
       status: 'read',
       total: cheapest.price,
       priceText: cleanSiteText(cheapest.row.price),
+      totalWithVat: priceWithVat(cheapest, snapshot),
       extraCharges: excludedCharges(cheapest.row),
       extraText: cleanSiteText(cheapest.row.taxes) || null,
       offers: toOffers(fitting, others),

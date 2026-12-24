@@ -9,11 +9,13 @@ import {
   formatShekels,
   READ_STATUS_LABELS,
   READ_STATUS_TONES,
+  priceCaption,
   sourceLabel,
+  vatLine,
   verdictLabel,
   verdictTone,
 } from '@/lib/priceCheck/client/presentation'
-import type { Beds24Quote, ChannelReading, ChannelReadStatus } from '@/lib/priceCheck/types'
+import type { Beds24Quote, ChannelReading } from '@/lib/priceCheck/types'
 import type { ChannelReadingState } from '../usePriceCheck'
 import { Chip, TONE_CLASSES } from './Chip'
 
@@ -26,23 +28,21 @@ interface ChannelResultCardProps {
 const linkButton =
   'inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs! font-medium text-[var(--hb)]! no-underline! hover:underline! disabled:cursor-default disabled:opacity-50'
 
-const PRICE_CAPTIONS: Record<ChannelReadStatus, string> = {
-  read: 'המחיר שהאתר מציג לכל השהייה',
-  unavailable: 'האתר אינו מציג מחיר לשהייה',
-  blocked: 'המחיר לא נקרא מהאתר',
-  not_configured: 'המחיר לא נקרא מהאתר',
-  failed: 'המחיר לא נקרא מהאתר',
-}
-
 function SitePrice({ reading }: { reading: ChannelReading }) {
+  const withVat = vatLine(reading)
   return (
     <div>
       <p className="m-0! text-3xl font-bold tabular-nums text-[var(--htxt-1)]" data-testid={`channel-total-${reading.channel}`}>
         {reading.total === null ? '—' : formatShekels(reading.total)}
       </p>
       <p className="m-0! text-xs text-[var(--htxt-3)]">
-        {PRICE_CAPTIONS[reading.status]}
+        {priceCaption(reading)}
       </p>
+      {withVat && (
+        <p className="m-0! mt-2! text-sm text-[var(--htxt-1)]" data-testid={`channel-vat-${reading.channel}`}>
+          {withVat}
+        </p>
+      )}
     </div>
   )
 }

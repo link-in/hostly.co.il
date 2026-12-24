@@ -20,6 +20,7 @@ const row = (overrides: Partial<BookingRowSnapshot> = {}): BookingRowSnapshot =>
 const page = (overrides: Partial<BookingPageSnapshot> = {}): BookingPageSnapshot => ({
   finalUrl: URL_WITH_STAY,
   rows: [row()],
+  guestCountry: 'il',
   noAvailabilityText: null,
   challenged: false,
   ...overrides,
@@ -47,6 +48,29 @@ describe('parseBookingPage', () => {
   it("prefers Booking's own number for the added charges", () => {
     const result = parseBookingPage(page({ rows: [row({ taxes: '+252 ₪ מסים וחיובים', excludedCharges: '252.4' })] }), stay)
     expect(result.extraCharges).toBe(252.4)
+  })
+
+  describe('a visitor from abroad, who sees the price without VAT', () => {
+    const rows = [row({ price: '1,187 ₪', taxes: '' })]
+
+    it('keeps the price the site shows and works out the price with VAT beside it', () => {
+      const result = parseBookingPage(page({ rows, guestCountry: 'us' }), stay)
+      expect(result).toMatchObject({ status: 'read', total: 1187, priceText: '1,187 ₪', totalWithVat: 1401 })
+    })
+
+    it.each([['il'], [null]])('adds nothing when the visitor country is %s', (guestCountry) => {
+      expect(parseBookingPage(page({ rows, guestCountry }), stay).totalWithVat).toBeNull()
+    })
+
+    it.each(['כולל מסים וחיובים', '+252 ₪ מסים וחיובים'])('adds nothing when the site accounts for the taxes (%s)', (taxes) => {
+      const result = parseBookingPage(page({ rows: [row({ taxes })], guestCountry: 'us' }), stay)
+      expect(result.totalWithVat).toBeNull()
+    })
+
+    it('adds nothing for a property outside Israel', () => {
+      const finalUrl = URL_WITH_STAY.replace('/hotel/il/', '/hotel/gr/')
+      expect(parseBookingPage(page({ rows, guestCountry: 'us', finalUrl }), stay).totalWithVat).toBeNull()
+    })
   })
 
   it('shows the lowest of several prices and says there are several', () => {

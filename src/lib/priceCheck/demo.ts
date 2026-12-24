@@ -53,6 +53,7 @@ export function demoReading(channel: ChannelId, stay: StayQuery, now: Date = new
     status: bookable ? 'read' : 'unavailable',
     source: 'demo',
     total: bookable ? quote.total : null,
+    totalWithVat: null,
     extraCharges: null,
     priceText: null,
     extraText: null,

@@ -33,6 +33,11 @@ export const channelReadingSchema = z.object({
   source: readingSourceSchema,
   /** The price the site shows for the whole stay, in ₪. Never computed by Hostly. */
   total: z.number().nullable(),
+  /**
+   * Set only when the site showed the price without VAT, as it does to visitors
+   * from abroad: `total` plus VAT, worked out by Hostly for the comparison.
+   */
+  totalWithVat: z.number().nullable(),
   /** Taxes and charges the site lists on top of `total`, when it states an amount. */
   extraCharges: z.number().nullable(),
   /** The price text exactly as the site showed it. */

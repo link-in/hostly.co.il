@@ -48,8 +48,9 @@ const verdictOnly = (verdict: PriceVerdict): PriceComparison => ({ verdict, diff
 
 const BEDS24_REFUSES = new Set<Beds24Quote['status']>(['closed', 'min_stay', 'no_price', 'no_offer'])
 
+/** Beds24 prices include VAT, so a price shown without it is compared with VAT added. */
 export function compareSiteToBeds24(
-  reading: Pick<ChannelReading, 'status' | 'total'> | null | undefined,
+  reading: (Pick<ChannelReading, 'status' | 'total'> & Partial<Pick<ChannelReading, 'totalWithVat'>>) | null | undefined,
   quote: Pick<Beds24Quote, 'status' | 'total'> | null | undefined,
 ): PriceComparison {
   if (!reading || !quote || quote.status === 'error') return verdictOnly('no_comparison')
@@ -62,7 +63,7 @@ export function compareSiteToBeds24(
   if (reading.status !== 'read' || reading.total === null) return verdictOnly('no_comparison')
   if (!beds24Sells || quote.total === null) return verdictOnly('site_open')
 
-  const difference = reading.total - quote.total
+  const difference = (reading.totalWithVat ?? reading.total) - quote.total
   const differencePercent = quote.total > 0 ? Math.round((difference / quote.total) * 1000) / 10 : null
   if (Math.abs(difference) <= MATCH_TOLERANCE) return { verdict: 'match', difference: 0, differencePercent: 0 }
   return { verdict: difference > 0 ? 'site_higher' : 'site_lower', difference, differencePercent }
