@@ -1,9 +1,8 @@
 /**
  * Reads the price one channel shows for a stay and reports honestly what
- * happened. A reading never holds a number Hostly worked out on its own for
- * Airbnb or Booking: either the site showed the price, or there is none.
+ * happened. A price never comes from Beds24 or from Hostly's own data: either the
+ * live site gave it, or there is none.
  */
-import { getRoomAvailability } from '@/lib/landingBuilder/availability/serverAvailability'
 import { loadChannelSettings, type RoomRef } from './channelSettings'
 import {
   buildAirbnbStayUrl,
@@ -15,7 +14,7 @@ import {
 import { readAirbnb } from './readers/airbnbReader'
 import { readBooking } from './readers/bookingReader'
 import { BrowserUnavailableError } from './readers/browser'
-import { quoteDirectSite } from './readers/directParse'
+import { readDirectSite } from './readers/directReader'
 import { launchFailureCode } from './readers/launchFailure'
 import type { SiteParse } from './readers/siteParse'
 import type { StayQuery } from './stay'
@@ -30,7 +29,7 @@ export interface ReadChannelDeps {
   loadSettings: (room: RoomRef) => Promise<ChannelSettings>
   readAirbnb: (url: string, stay: StayQuery) => Promise<SiteParse>
   readBooking: (url: string, stay: StayQuery) => Promise<SiteParse>
-  readDirect: (room: RoomRef, stay: StayQuery) => Promise<SiteParse>
+  readDirect: (url: string, stay: StayQuery) => Promise<SiteParse>
   now: () => Date
 }
 
@@ -38,8 +37,7 @@ const defaultDeps: ReadChannelDeps = {
   loadSettings: loadChannelSettings,
   readAirbnb,
   readBooking,
-  readDirect: async (room, stay) =>
-    quoteDirectSite(await getRoomAvailability({ userId: room.userId, roomId: room.roomId }), stay),
+  readDirect: (url, stay) => readDirectSite(url, stay),
   now: () => new Date(),
 }
 
@@ -75,7 +73,7 @@ function planFor(request: ReadChannelRequest, settings: ChannelSettings, deps: R
     source: 'site_data',
     url: buildDirectSiteUrl(settings.urls.direct),
     missingLinkMessage: 'לא נמצא אתר הזמנות ישיר לנכס.',
-    read: () => deps.readDirect(request, stay),
+    read: (url) => deps.readDirect(url, stay),
   }
 }
 

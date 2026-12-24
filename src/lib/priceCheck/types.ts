@@ -20,7 +20,7 @@ export type ChannelId = z.infer<typeof channelIdSchema>
 export const channelReadStatusSchema = z.enum(['read', 'unavailable', 'blocked', 'not_configured', 'failed'])
 export type ChannelReadStatus = z.infer<typeof channelReadStatusSchema>
 
-/** `browser`: read from the rendered page. `site_data`: the data the direct site serves. */
+/** `browser`: read from the rendered page. `site_data`: the answer of the live direct site. */
 export const readingSourceSchema = z.enum(['browser', 'site_data', 'demo'])
 export type ReadingSource = z.infer<typeof readingSourceSchema>
 
