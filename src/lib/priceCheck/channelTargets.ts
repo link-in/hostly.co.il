@@ -79,8 +79,8 @@ export function buildBookingStayUrl(target: BookingTarget, stay: StayQuery): str
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/
 
 /**
- * The direct site's address as a link. The value is only shown as a link in the
- * dashboard; the server never requests it.
+ * The direct site's address. The server asks this site for its price, so only a
+ * domain name over https is accepted; `readers/publicRequest.ts` checks where it leads.
  */
 export function buildDirectSiteUrl(input: string | null | undefined): string | null {
   const value = (input ?? '').trim().toLowerCase()

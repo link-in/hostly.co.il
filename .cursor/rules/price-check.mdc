@@ -1,0 +1,28 @@
+---
+description: Price check — every price must be read from the booking site itself, never assumed from Beds24
+globs: src/lib/priceCheck/**,src/app/api/dashboard/price-check/**,src/app/dashboard/price-check/**,e2e/price-check.spec.ts
+alwaysApply: false
+---
+
+# Price Check: Read the Real Site
+
+The page exists to verify that every party on the way (Beds24, Airbnb, Booking.com, the direct site) is in sync.
+A price that is correct in Beds24 proves nothing about what a guest sees elsewhere.
+
+1. **Read every channel from the live site**, at its public address, for the exact dates and guests: the rendered page, or the request the site's own booking window sends.
+2. **Never fill in a channel price** from Beds24, the availability cache, the database, or a formula. This includes the direct site and sites built with Hostly.
+3. **No reading means no price.** Return `failed`, `blocked` or `unavailable` with the reason, and leave the channel out of the comparison. Never report a match for it.
+4. **Confirm what was priced.** Reject a price given for other dates, another number of guests or another currency.
+5. **Mark every adjustment.** Keep the site's number as `total`. The only allowed adjustment is VAT on a price shown without it (`totalWithVat`), displayed beside the original as our own calculation.
+6. **Stay read-only.** No login, no booking, no payment request.
+7. **Before calling a reader finished**, compare it with what a guest sees on the site, including a stay with children.
+
+```typescript
+// ❌ BAD: compares Beds24 with itself, so it always matches
+readDirect: async (room, stay) => quote(await getRoomAvailability(room), stay)
+
+// ✅ GOOD: asks the live site
+readDirect: (url, stay) => readDirectSite(url, stay)
+```
+
+`readers/independence.test.ts` fails when a reader imports our own price data. Do not weaken it.

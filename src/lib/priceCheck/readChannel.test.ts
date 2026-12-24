@@ -6,7 +6,6 @@ import type { SiteParse } from './readers/siteParse'
 import type { StayQuery } from './stay'
 import type { ChannelId } from './types'
 
-vi.mock('@/lib/landingBuilder/availability/serverAvailability', () => ({ getRoomAvailability: vi.fn() }))
 vi.mock('@/lib/onboarding/tokens', () => ({ resolveBeds24Tokens: vi.fn() }))
 vi.mock('@/lib/pricing/resolvePropertyChannels', () => ({ resolvePropertyChannels: vi.fn() }))
 vi.mock('@/lib/supabase/server', () => ({ createServiceRoleClient: vi.fn() }))
@@ -66,11 +65,11 @@ describe('readChannel', () => {
     expect(reading.offers).toHaveLength(1)
   })
 
-  it('takes the direct-site price from the site data, not from a browser', async () => {
+  it('asks the live direct site for its price', async () => {
     const d = deps()
     const reading = await readChannel(request('direct'), d)
 
-    expect(d.readDirect).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', roomId: '100' }), stay)
+    expect(d.readDirect).toHaveBeenCalledWith('https://my-place.co.il', stay)
     expect(d.readAirbnb).not.toHaveBeenCalled()
     expect(d.readBooking).not.toHaveBeenCalled()
     expect(reading).toMatchObject({ status: 'read', source: 'site_data', total: 1400, url: 'https://my-place.co.il' })

@@ -59,7 +59,7 @@ export function runHeadline(summary: RunSummary, isRunning: boolean): RunHeadlin
 
 const SOURCE_LABELS: Record<ReadingSource, string> = {
   browser: 'נקרא מעמוד הנכס באתר, כפי שאורח רואה אותו',
-  site_data: 'מחושב מהנתונים שהאתר הישיר מציג לאורחים',
+  site_data: 'התקבל מהאתר הישיר עצמו, כפי שהוא עונה לאורח',
   demo: 'נתוני הדגמה',
 }
 
