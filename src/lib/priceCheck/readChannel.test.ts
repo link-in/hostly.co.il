@@ -120,12 +120,14 @@ describe('readChannel', () => {
 
   it('says so when the server could not start the browser', async () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const failing = vi.fn(async () => Promise.reject(new BrowserUnavailableError(new Error('no chromium'))))
+    const cause = new Error('no chromium: /tmp/chromium: error while loading shared libraries: libnss3.so: cannot open shared object file')
+    const failing = vi.fn(async () => Promise.reject(new BrowserUnavailableError(cause)))
     const reading = await readChannel(request('booking'), deps(LINKS, { readBooking: failing }))
 
     expect(reading.status).toBe('failed')
     expect(reading.message).toContain('הדפדפן')
-    // The cause goes to the server log, not to the page.
+    expect(reading.message).toContain('missing-library libnss3.so')
+    // The full cause goes to the server log; the page gets only the short code.
     expect(String(errorLog.mock.calls[0][1])).toContain('no chromium')
     expect(reading.message).not.toContain('no chromium')
     errorLog.mockRestore()

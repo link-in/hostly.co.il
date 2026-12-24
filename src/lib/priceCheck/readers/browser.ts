@@ -6,6 +6,7 @@
  * developer machine, from the Chromium that Playwright installs.
  */
 import type { Browser, Page } from 'playwright-core'
+import { isServerless, prepareServerlessBrowser } from './serverlessBrowser'
 
 const VIEWPORT = { width: 1280, height: 900 }
 const SKIPPED_RESOURCES = new Set(['image', 'media', 'font'])
@@ -18,19 +19,10 @@ export class BrowserUnavailableError extends Error {
   }
 }
 
-const isServerless = (): boolean => Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
-
 async function launchBrowser(): Promise<Browser> {
   try {
     const { chromium } = await import('playwright-core')
-    if (isServerless()) {
-      const { default: serverlessChromium } = await import('@sparticuz/chromium')
-      return await chromium.launch({
-        args: serverlessChromium.args,
-        executablePath: await serverlessChromium.executablePath(),
-        headless: true,
-      })
-    }
+    if (isServerless()) return await chromium.launch({ ...(await prepareServerlessBrowser()), headless: true })
     return await chromium.launch({ headless: true, executablePath: process.env.PRICE_CHECK_BROWSER_PATH || undefined })
   } catch (error) {
     throw new BrowserUnavailableError(error)

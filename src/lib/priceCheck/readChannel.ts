@@ -16,6 +16,7 @@ import { readAirbnb } from './readers/airbnbReader'
 import { readBooking } from './readers/bookingReader'
 import { BrowserUnavailableError } from './readers/browser'
 import { quoteDirectSite } from './readers/directParse'
+import { launchFailureCode } from './readers/launchFailure'
 import type { SiteParse } from './readers/siteParse'
 import type { StayQuery } from './stay'
 import type { ChannelId, ChannelReading, ChannelSettings, ReadingSource } from './types'
@@ -79,7 +80,9 @@ function planFor(request: ReadChannelRequest, settings: ChannelSettings, deps: R
 }
 
 function failureMessage(error: unknown): string {
-  if (error instanceof BrowserUnavailableError) return 'הדפדפן של הקורא לא הופעל בשרת, ולכן האתר לא נקרא.'
+  if (error instanceof BrowserUnavailableError) {
+    return `הדפדפן של הקורא לא הופעל בשרת, ולכן האתר לא נקרא. קוד: ${launchFailureCode(error.cause)}`
+  }
   if (error instanceof Error && error.name === 'TimeoutError') return 'האתר לא נטען בזמן.'
   return 'הקריאה מהאתר נכשלה.'
 }

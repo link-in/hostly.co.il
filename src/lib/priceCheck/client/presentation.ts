@@ -3,7 +3,7 @@
  */
 import { parseIsoDate } from '@/lib/dates/isoDate'
 import type { PriceComparison, PriceVerdict, RunSummary } from '../comparison'
-import type { Beds24QuoteStatus, ChannelId, ChannelReadStatus, ReadingSource } from '../types'
+import type { Beds24QuoteStatus, ChannelId, ChannelReading, ChannelReadStatus, ReadingSource } from '../types'
 
 export type Tone = 'good' | 'bad' | 'warn' | 'neutral'
 
@@ -52,14 +52,21 @@ export function runHeadline(summary: RunSummary, isRunning: boolean): RunHeadlin
   }
   if (summary.unknown === 0) return { tone: 'good', text: 'כל הערוצים תואמים ל-Beds24.' }
   if (summary.agreements === 0) return { tone: 'warn', text: 'אף ערוץ לא הושווה. הפרטים בכרטיסים למטה.' }
-  const unknown = summary.unknown === 1 ? 'ערוץ אחד לא הושווה' : `${summary.unknown} ערוצים לא הושוו`
+  const unknown = summary.unknown === 1 ? 'ערוץ אחד לא הושווה' : `-${summary.unknown} ערוצים לא הושוו`
   return { tone: 'warn', text: `הערוצים שנקראו תואמים ל-Beds24, ו${unknown}.` }
 }
 
-export const SOURCE_LABELS: Record<ReadingSource, string> = {
+const SOURCE_LABELS: Record<ReadingSource, string> = {
   browser: 'נקרא מעמוד הנכס באתר, כפי שאורח רואה אותו',
   site_data: 'מחושב מהנתונים שהאתר הישיר מציג לאורחים',
   demo: 'נתוני הדגמה',
+}
+
+const NOT_READ_STATUSES: readonly ChannelReadStatus[] = ['failed', 'blocked', 'not_configured']
+
+/** Where the price came from, or that there was no reading: a failed attempt must not say "read from the site". */
+export function sourceLabel(reading: Pick<ChannelReading, 'source' | 'status'>): string {
+  return NOT_READ_STATUSES.includes(reading.status) ? 'לא נקרא מהאתר' : SOURCE_LABELS[reading.source]
 }
 
 export const QUOTE_STATUS_LABELS: Record<Beds24QuoteStatus, string> = {
