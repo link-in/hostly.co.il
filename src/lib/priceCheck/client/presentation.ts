@@ -4,6 +4,7 @@
 import { parseIsoDate } from '@/lib/dates/isoDate'
 import type { PriceComparison, PriceVerdict, RunSummary } from '../comparison'
 import type { Beds24QuoteStatus, ChannelId, ChannelReading, ChannelReadStatus, ReadingSource } from '../types'
+import { VAT_PERCENT } from '../vat'
 
 export type Tone = 'good' | 'bad' | 'warn' | 'neutral'
 
@@ -65,8 +66,28 @@ const SOURCE_LABELS: Record<ReadingSource, string> = {
 const NOT_READ_STATUSES: readonly ChannelReadStatus[] = ['failed', 'blocked', 'not_configured']
 
 /** Where the price came from, or that there was no reading: a failed attempt must not say "read from the site". */
-export function sourceLabel(reading: Pick<ChannelReading, 'source' | 'status'>): string {
-  return NOT_READ_STATUSES.includes(reading.status) ? 'לא נקרא מהאתר' : SOURCE_LABELS[reading.source]
+export function sourceLabel(reading: Pick<ChannelReading, 'source' | 'status' | 'totalWithVat'>): string {
+  if (NOT_READ_STATUSES.includes(reading.status)) return 'לא נקרא מהאתר'
+  return reading.totalWithVat === null ? SOURCE_LABELS[reading.source] : 'נקרא מעמוד הנכס באתר, כפי שגולש מחו"ל רואה אותו'
+}
+
+const PRICE_CAPTIONS: Record<ChannelReadStatus, string> = {
+  read: 'המחיר שהאתר מציג לכל השהייה',
+  unavailable: 'האתר אינו מציג מחיר לשהייה',
+  blocked: 'המחיר לא נקרא מהאתר',
+  not_configured: 'המחיר לא נקרא מהאתר',
+  failed: 'המחיר לא נקרא מהאתר',
+}
+
+/** What the large number on the card is. */
+export function priceCaption(reading: Pick<ChannelReading, 'status' | 'totalWithVat'>): string {
+  return reading.totalWithVat === null ? PRICE_CAPTIONS[reading.status] : 'ללא מע"מ, כפי שהאתר מציג לגולש מחו"ל'
+}
+
+/** The price a guest in Israel is expected to see, marked as our own calculation. */
+export function vatLine(reading: Pick<ChannelReading, 'totalWithVat'>): string | null {
+  if (reading.totalWithVat === null) return null
+  return `עם ${VAT_PERCENT}% מע"מ: ${formatShekels(reading.totalWithVat)}. זה חישוב שלנו, והוא המחיר שמושווה.`
 }
 
 export const QUOTE_STATUS_LABELS: Record<Beds24QuoteStatus, string> = {

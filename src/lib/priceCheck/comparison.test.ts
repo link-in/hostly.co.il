@@ -30,6 +30,12 @@ describe('compareSiteToBeds24', () => {
     })
   })
 
+  it('compares with VAT when the site showed the price without it', () => {
+    const withoutVat = { ...reading('read', 1187), totalWithVat: 1401 }
+    expect(compareSiteToBeds24(withoutVat, quote('bookable', 1400)).verdict).toBe('match')
+    expect(compareSiteToBeds24(withoutVat, quote('bookable', 1800))).toMatchObject({ verdict: 'site_lower', difference: -399 })
+  })
+
   it('flags a site that refuses a stay Beds24 would sell', () => {
     expect(compareSiteToBeds24(reading('unavailable'), quote('bookable', 1400)).verdict).toBe('site_closed')
   })

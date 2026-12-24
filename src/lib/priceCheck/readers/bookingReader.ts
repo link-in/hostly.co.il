@@ -45,6 +45,7 @@ function collectBookingPage(): Omit<BookingPageSnapshot, 'finalUrl'> {
     .find((value) => /זמינות|availability/i.test(value))
   return {
     rows,
+    guestCountry: /b_guest_country["']?\s*[:=]\s*["']([a-z]{2})["']/.exec(document.documentElement.innerHTML)?.[1] ?? null,
     noAvailabilityText: boxNotice || otherNotice || null,
     challenged: document.querySelector('[data-testid="searchbox-dates-container"], #hprt-table') === null,
   }

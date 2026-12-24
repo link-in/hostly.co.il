@@ -6,6 +6,7 @@ export interface SiteParse {
   total: number | null
   priceText: string | null
   message: string | null
+  totalWithVat?: number | null
   extraCharges?: number | null
   extraText?: string | null
   offers?: ChannelOffer[]

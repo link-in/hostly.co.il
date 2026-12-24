@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { formatClock, formatDay, formatShekels, guestsLabel, nightsLabel, runHeadline, sourceLabel, verdictLabel, verdictTone } from './presentation'
+import {
+  formatClock,
+  formatDay,
+  formatShekels,
+  guestsLabel,
+  nightsLabel,
+  priceCaption,
+  runHeadline,
+  sourceLabel,
+  vatLine,
+  verdictLabel,
+  verdictTone,
+} from './presentation'
 
 /** Intl adds direction marks and a non-breaking space; the digits and the sign are what matter. */
 const plain = (text: string) => text.replace(/[\u200e\u200f\u00a0\s]/g, '')
@@ -80,12 +92,29 @@ describe('runHeadline', () => {
 
 describe('sourceLabel', () => {
   it('says the price was read from the site only when the site was read', () => {
-    expect(sourceLabel({ source: 'browser', status: 'read' })).toContain('נקרא מעמוד הנכס')
-    expect(sourceLabel({ source: 'browser', status: 'unavailable' })).toContain('נקרא מעמוד הנכס')
+    expect(sourceLabel({ source: 'browser', status: 'read', totalWithVat: null })).toContain('נקרא מעמוד הנכס')
+    expect(sourceLabel({ source: 'browser', status: 'unavailable', totalWithVat: null })).toContain('נקרא מעמוד הנכס')
+  })
+
+  it('says when the site was read as a visitor from abroad', () => {
+    expect(sourceLabel({ source: 'browser', status: 'read', totalWithVat: 1401 })).toContain('מחו"ל')
   })
 
   it.each(['failed', 'blocked', 'not_configured'] as const)('says the site was not read when the status is %s', (status) => {
-    expect(sourceLabel({ source: 'browser', status })).toBe('לא נקרא מהאתר')
+    expect(sourceLabel({ source: 'browser', status, totalWithVat: null })).toBe('לא נקרא מהאתר')
+  })
+})
+
+describe('a price shown without VAT', () => {
+  it('marks the price of the site and shows the price with VAT as our own calculation', () => {
+    expect(priceCaption({ status: 'read', totalWithVat: 1401 })).toContain('ללא מע"מ')
+    expect(plain(vatLine({ totalWithVat: 1401 }) ?? '')).toContain('1,401')
+    expect(vatLine({ totalWithVat: 1401 })).toContain('חישוב שלנו')
+  })
+
+  it('says nothing about VAT for a regular price', () => {
+    expect(priceCaption({ status: 'read', totalWithVat: null })).not.toContain('מע"מ')
+    expect(vatLine({ totalWithVat: null })).toBeNull()
   })
 })
 

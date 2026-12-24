@@ -53,6 +53,7 @@ function reading(channel: string, overrides: Json = {}) {
     status: 'read',
     source: channel === 'direct' ? 'site_data' : 'browser',
     total: 1400,
+    totalWithVat: null,
     extraCharges: null,
     priceText: '1,400 ₪',
     extraText: null,
@@ -270,6 +271,19 @@ test.describe('Price check page', () => {
     await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'bad')
 
     await page.screenshot({ path: `${SCREENSHOTS}/results-mismatch.png`, fullPage: true })
+  })
+
+  test('compares with VAT when the site showed the price without it', async ({ page }) => {
+    await setupMocks(page, { readings: { booking: { total: 1187, totalWithVat: 1401, priceText: '1,187 ₪' } } })
+    await openPage(page)
+    await runCheck(page)
+
+    await expect(page.getByTestId('channel-total-booking')).toContainText('1,187')
+    await expect(page.getByTestId('channel-vat-booking')).toContainText('1,401')
+    await expect(page.getByTestId('channel-verdict-booking')).toHaveAttribute('data-verdict', 'match')
+    await expect(page.getByTestId('channel-vat-airbnb')).toHaveCount(0)
+    await expect(page.getByTestId('price-check-summary')).toHaveAttribute('data-tone', 'good')
+    await page.screenshot({ path: `${SCREENSHOTS}/without-vat.png`, fullPage: true })
   })
 
   test('flags a site that sells a stay Beds24 has closed', async ({ page }) => {

@@ -29,6 +29,25 @@ describe('parseAirbnbBookingBox', () => {
     expect(parseAirbnbBookingBox('₪1,400 total Check-in 1/10/2027', stay).total).toBe(1400)
   })
 
+  it.each([
+    ['1,400 ₪ ל-2 לילות'],
+    ['1,400 ₪ עבור 2 לילות'],
+    ['₪1,400 for 2 nights'],
+    ['1,600 ₪ 1,400 ₪ ל-2 לילות'],
+  ])('reads the price for the nights that visitors from abroad see (%s)', (price) => {
+    expect(parseAirbnbBookingBox(box(price), stay)).toMatchObject({ status: 'read', total: 1400 })
+  })
+
+  it('does not take a price given for another number of nights, or per night', () => {
+    expect(parseAirbnbBookingBox(box('3,500 ₪ ל-5 לילות'), stay)).toMatchObject({ status: 'failed', total: null })
+    expect(parseAirbnbBookingBox(box('700 ₪ ללילה'), stay)).toMatchObject({ status: 'failed', total: null })
+  })
+
+  it('says what the site showed when no price was recognised, cut to a short excerpt', () => {
+    expect(parseAirbnbBookingBox('טוען את הנתונים', stay).message).toContain('טוען את הנתונים')
+    expect(parseAirbnbBookingBox('טוען '.repeat(200), stay).message!.length).toBeLessThan(230)
+  })
+
   it('reports the minimum-stay notice as unavailable, with the site wording', () => {
     const result = parseAirbnbBookingBox(
       "הוסיפו תאריכים להצגת מחירים צ'ק-אין 10.1.2027 צ'ק-אאוט 11.1.2027 אורחים 2 אורחים משך השהייה המינימלי הוא 2 לילות שינוי התאריכים",

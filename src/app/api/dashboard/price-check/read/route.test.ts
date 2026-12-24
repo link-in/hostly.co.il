@@ -15,6 +15,7 @@ const READING = {
   status: 'read',
   source: 'browser',
   total: 1400,
+  totalWithVat: null,
   extraCharges: null,
   priceText: '1,400 ₪ סה"כ',
   extraText: null,

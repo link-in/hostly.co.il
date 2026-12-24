@@ -113,6 +113,7 @@ export async function readChannel(request: ReadChannelRequest, deps: ReadChannel
     status: parse?.status ?? 'not_configured',
     source: plan.source,
     total: parse?.total ?? null,
+    totalWithVat: parse?.totalWithVat ?? null,
     extraCharges: parse?.extraCharges ?? null,
     priceText: parse?.priceText ?? null,
     extraText: parse?.extraText ?? null,
